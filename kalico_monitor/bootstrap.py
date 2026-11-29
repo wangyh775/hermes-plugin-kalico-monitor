@@ -21,6 +21,7 @@ from pathlib import Path
 from ruamel.yaml import YAML
 
 from .config_transaction import assert_current, check_paths, restore_touched, snapshot
+from .config_transaction import restore as restore  # Backwards-compatible helper.
 from .handlers import sync_routes
 from .notifier import make_request
 from .policy import parse_modes
@@ -183,8 +184,16 @@ def backup(path: Path) -> Path | None:
         raise ValueError(f"Refusing to overwrite symlink: {path}")
     dest = path.with_name(path.name + ".bak." + time.strftime("%Y%m%d-%H%M%S") +
                           "." + secrets.token_hex(3))
-    shutil.copy2(path, dest)
-    dest.chmod(0o600)
+    # Open exclusively with private permissions before copying credentials.
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream, path.open("rb") as source:
+            shutil.copyfileobj(source, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except (Exception, KeyboardInterrupt):
+        dest.unlink(missing_ok=True)
+        raise
     return dest
 
 
@@ -402,7 +411,7 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
     unit_changed = manage_service and (
         not unit.is_file() or unit.read_text(encoding="utf-8") != target_unit
     )
-    targets = ([config_path] if hermes_changed else []) + [env_path, monitor_cfg] + (
+    targets = ([config_path] if hermes_changed or install_plugin or enable_plugin else []) + [env_path, monitor_cfg] + (
         [unit] if unit_changed else [])
     backups: list[Path] = []
     touched: list[Path] = []
@@ -427,6 +436,9 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             snap = backup(path)
             if snap:
                 backups.append(snap)
+        assert_current(originals)
+        if expected is not None:
+            assert_current(expected)
         if hermes_changed:
             touched.append(config_path)
             atomic_write_yaml(config_path, config)
@@ -440,9 +452,15 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
         if unit_changed:
             touched.append(unit)
             fd, temp = tempfile.mkstemp(prefix=".kalico-service-", dir=unit.parent)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(target_unit)
-            os.replace(temp, unit)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(target_unit)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp, unit)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
         if install_plugin or enable_plugin:
             if config_path not in touched:
                 touched.append(config_path)

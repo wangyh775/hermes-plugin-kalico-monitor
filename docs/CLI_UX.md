@@ -51,3 +51,5 @@ The installer and `config --apply` share the application summary; PASS, WARN and
 Both CFG and ENV are checked for changes since opening the editor. Apply checks all transaction targets before writing; symlinks and aliased targets are refused. Single Ctrl+C during writes triggers best-effort rollback, with failures reported. This is optimistic detection, not a cross-process lock or power-loss journal. Plain checkbox cancellation does not materialize inherited settings. DB inspection reads the configured DB path without a webhook secret; `--file` selects the environment file. Templates that cannot round-trip through INI (e.g. comment-prefixed lines) are rejected. Existing ambiguous duplicate default message sections must be corrected manually.
 
 中文：编辑期间检测 ENV/CFG 外部修改；应用前检查目标路径，拒绝符号链接及别名。单次 Ctrl+C 触发尽力回滚，不等价于并发锁或断电事务。取消消息字段不会生成覆盖项。存储检查无需签名密钥。无法无损写回 INI 的模板拒绝暂存；重复默认消息节需手工修复。
+
+Configuration backups are opened exclusively with mode 0600 before any data is copied. Automated prompt tests exercise Questionary arrow keys, Space, Enter and Ctrl+C using a virtual input/output session; this is not an SSH or device acceptance test.

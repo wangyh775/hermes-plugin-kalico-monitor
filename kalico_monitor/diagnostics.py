@@ -304,19 +304,11 @@ def show_checks(checks: list[Check], ui=None) -> bool:
 
         ui = Terminal()
     if ui.rich:
-        from rich.table import Table
-        from rich.text import Text
+        from .cli_output import table
 
-        from .cli_output import safe_text
-
-        table = Table(title="KALICO MONITOR / Diagnostics", title_style="accent", expand=True)
-        table.add_column(ui.t("状态"), no_wrap=True)
-        table.add_column(ui.t("检查项"))
-        table.add_column(ui.t("详细信息"))
-        for check in checks:
-            style = {"PASS": "success", "WARN": "warning", "FAIL": "error"}.get(check.status)
-            table.add_row(Text(check.status, style=style or ""), Text(safe_text(ui.t(check.name))), Text(safe_text(ui.t(check.detail))))
-        ui.console.print(table)
+        table("KALICO MONITOR / Diagnostics", [ui.t("状态"), ui.t("检查项"), ui.t("详细信息")],
+              [[c.status, ui.t(c.name), ui.t(c.detail)] for c in checks],
+              lang=ui.lang, console=ui.console)
     else:
         for check in checks:
             ui.line(f"[{check.status}] {ui.t(check.name)}：{ui.t(check.detail)}")
@@ -349,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.format == "table":
         from .cli_output import table
 
-        table("DIAGNOSTICS", ["Status", "Check", "Detail"],
+        table("DIAGNOSTICS", [ui.t("状态"), ui.t("检查项"), ui.t("详细信息")],
               [[c.status, ui.t(c.name), ui.t(c.detail)] for c in result], lang=args.lang)
         return 2 if any(c.status == "FAIL" for c in result) else 0
     return 0 if show_checks(result, ui=ui) else 2

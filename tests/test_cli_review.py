@@ -114,3 +114,67 @@ def test_terminal_escapes_control_sequences():
     output = []
     Terminal(lambda _: "", output.append).line("x\x1b[2Jy")
     assert output == ["x\\x1b[2Jy"]
+
+
+def test_backup_private_from_creation(tmp_path, monkeypatch):
+    import stat
+
+    source = tmp_path / "config.yaml"
+    source.write_text("secret: example")
+    source.chmod(0o644)
+    original_copy = bootstrap.shutil.copyfileobj
+    observed = []
+
+    def inspect_permissions(src, dest):
+        observed.append(stat.S_IMODE(__import__("os").fstat(dest.fileno()).st_mode))
+        return original_copy(src, dest)
+
+    monkeypatch.setattr(bootstrap.shutil, "copyfileobj", inspect_permissions)
+    backup = bootstrap.backup(source)
+    assert observed == [0o600]
+    assert backup.read_bytes() == source.read_bytes()
+
+
+def test_duplicate_default_message_alias_fails(tmp_path):
+    from kalico_monitor.custom_config import load_sections
+
+    cfg = tmp_path / "monitor.cfg"
+    cfg.write_text("[message]\nfields: printer\n[message default]\nfields: kind\n")
+    with pytest.raises(ValueError, match="Duplicate message"):
+        load_sections(cfg)
+
+
+def test_actual_questionary_keys_in_virtual_terminal():
+    import os
+    import subprocess
+    import sys
+
+    script = r"""
+import sys
+from unittest.mock import patch
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
+from kalico_monitor.terminal_ui import Choice, Terminal
+with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+    ui = Terminal(lang="en")
+    assert ui.rich
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text("\x1b[B\r")
+        assert ui.choose("Pick", [Choice("a", "A"), Choice("b", "B")], "a") == "b"
+        pipe.send_text(" \r")
+        assert ui.checklist("Pick", [Choice("a", "A"), Choice("b", "B")], []) == ["a"]
+        pipe.send_text("\x03")
+        try:
+            ui.choose("Cancel", [Choice("a", "A")])
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise AssertionError("Ctrl+C did not cancel")
+"""
+    env = dict(os.environ, TERM="xterm-256color")
+    env.pop("NO_COLOR", None)
+    env.pop("KALICO_MONITOR_PLAIN", None)
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True,
+                            text=True, env=env, timeout=15)
+    assert result.returncode == 0, result.stderr

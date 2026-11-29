@@ -35,7 +35,7 @@ def safe_text(value):
     return "".join(c if c.isprintable() or c in "\n\t" else f"\\x{ord(c):02x}" for c in str(value))
 
 
-def table(title, columns, rows, *, lang=None):
+def table(title, columns, rows, *, lang=None, console=None):
     """Rows are (value, ...) or plain strings; never interpret markup or escapes."""
     from rich.console import Console
     from rich.table import Table
@@ -43,7 +43,7 @@ def table(title, columns, rows, *, lang=None):
 
     no_color = ("NO_COLOR" in os.environ or "KALICO_MONITOR_PLAIN" in os.environ
                 or os.getenv("TERM") in {"", "dumb"})
-    console = Console(no_color=no_color, color_system=None if no_color else "auto")
+    console = console or Console(no_color=no_color, color_system=None if no_color else "auto")
     result = Table(title=Text(title), header_style="bold cyan", expand=True,
                    show_lines=False)
     for column in columns:
