@@ -1,7 +1,7 @@
 """Per-event delivery policy. No model is used to select a route."""
 from __future__ import annotations
 
-from .event_registry import NATIVE, definition
+from .event_registry import NATIVE, definition, is_discovered_name
 
 MODES = frozenset({"direct", "agent", "both"})
 EVENT_MODES = MODES | {"off"}
@@ -50,6 +50,8 @@ def validate_modes(modes: dict[str, str], rules=()) -> None:
             warnings.warn("nozzle_force_anomaly: off 已废弃，可以删除", UserWarning, stacklevel=2)
             continue
         entry = definition(kind, rules)
+        if entry is None and is_discovered_name(kind):
+            continue  # reserved dynamic namespace; runtime requires actual discovery
         if entry is None:
             raise ValueError(f"未注册事件：{kind}")
         if not entry.forwardable and mode != "off":

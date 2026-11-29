@@ -6,6 +6,7 @@ import json
 import urllib.request
 
 from .custom_config import load_sections
+from .discovery import DiscoverySettings, entries as discovered_entries, read_catalog
 from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition
 from .handlers import agent_url
 from .monitor_cfg import cfg_path
@@ -26,6 +27,10 @@ def main(argv: list[str]) -> None:
     values = read_env(args.file.expanduser())
     path = cfg_path(args.file.expanduser())
     message_fields, custom_rules, handlers, _, templates = load_sections(path)
+    catalog = read_catalog(values['KALICO_MONITOR_DB'], values['KALICO_PRINTER_NAME'])
+    dynamic = discovered_entries(catalog)
+    discovery = DiscoverySettings.parse({key.removeprefix('KALICO_DISCOVERY_').lower(): value
+        for key, value in values.items() if key.startswith('KALICO_DISCOVERY_')})
     if args.command == "handlers":
         if args.watch or args.native or args.source:
             parser.error("invalid handler filter")
@@ -46,7 +51,7 @@ def main(argv: list[str]) -> None:
     if (args.source or args.native or args.info) and (args.command != "events" or args.watch):
         parser.error("event filters require events without --watch")
     if args.command == "test":
-        entry = definition(args.kind, custom_rules)
+        entry = dynamic.get(args.kind) or definition(args.kind, custom_rules)
         if not entry or not entry.forwardable:
             parser.error("test requires a registered event name")
         import asyncio
@@ -60,6 +65,8 @@ def main(argv: list[str]) -> None:
         from .setup import validate_all
         values = validate_all(values)
         modes = parse_modes(values["KALICO_EVENT_MODES"])
+        for name in dynamic:
+            modes.setdefault(name, discovery.default_mode)
         for rule in custom_rules:
             if rule.name not in modes:
                 modes[rule.name] = rule.mode
@@ -109,15 +116,18 @@ def main(argv: list[str]) -> None:
         return
     if args.command == "events":
         modes = parse_modes(values["KALICO_EVENT_MODES"])
+        for name in dynamic:
+            modes.setdefault(name, discovery.default_mode)
         for rule in custom_rules:
             modes.setdefault(rule.name, rule.mode)
-        entries = {**REGISTRY, **{r.name: definition(r.name, custom_rules) for r in custom_rules}}
+        entries = {**REGISTRY, **{r.name: definition(r.name, custom_rules) for r in custom_rules}, **dynamic}
         if args.info:
             entry = entries.get(args.info)
             if not entry:
                 parser.error("unknown event")
             handler = handlers.for_event(entry.kind)
-            print(json.dumps({**vars(entry), "mode": mode_for(entry.kind, modes),
+            print(json.dumps({**vars(entry), "available": catalog.get(entry.kind, {}).get("available"),
+                              "dynamic": entry.kind in dynamic, "mode": mode_for(entry.kind, modes),
                               "handler": handler.name if handler else None},
                              ensure_ascii=False, indent=2))
             return
@@ -125,13 +135,17 @@ def main(argv: list[str]) -> None:
             if args.source and source != args.source:
                 continue
             selected = [entry for entry in entries.values() if entry.source_type == source
-                        and (not args.native or entry.kind in NATIVE)]
+                        and (not args.native or entry.kind in NATIVE or entry.native_method is not None)]
             if not selected:
                 continue
             print(f"[{source}]")
             for entry in selected:
                 mode = mode_for(entry.kind, modes) if entry.forwardable else "catalog"
-                print(f"{entry.kind:34} {mode:7} {entry.description}")
+                state = ""
+                if entry.kind in dynamic:
+                    available = catalog[entry.kind].get("available")
+                    state = " [动态/" + ({True: "在线", False: "离线", None: "未确认"}[available]) + "]"
+                print(f"{entry.kind:34} {mode:7} {entry.description}{state}")
         if not args.native and not args.source:
             for name in sorted(modes.keys() - entries.keys() - {"default"}):
                 print(f"{name:34} {modes[name]:7} 未注册，仅配置路由")

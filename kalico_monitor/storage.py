@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .event_registry import metadata, utc_timestamp
+from .event_registry import is_discovered_name, metadata, utc_timestamp
 from .events import Alert
 
 
@@ -174,8 +174,12 @@ class Outbox:
             payload = json.dumps(alert.payload, ensure_ascii=False, allow_nan=False) if alert.payload is not None else None
             if payload is not None:
                 payload.encode("utf-8")
+            entry = None
+            if is_discovered_name(alert.kind):
+                from .discovery import catalog_key, entries
+                entry = entries(self.get_meta(catalog_key(self.printer), {})).get(alert.kind)
             origin = json.dumps(metadata(alert.kind, alert.payload, alert.source_method,
-                                         alert.trigger) | {"received_at": utc_timestamp(alert.received_at),
+                                         alert.trigger, entry=entry) | {"received_at": utc_timestamp(alert.received_at),
                                                            "source_event_id": alert.source_id,
                                                            "generation": alert.generation,
                                                            "sequence": alert.sequence,

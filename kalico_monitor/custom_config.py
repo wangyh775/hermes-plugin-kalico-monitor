@@ -141,6 +141,10 @@ def load_sections(path: Path, parser=None):
             continue
         if section == "reliability":
             continue
+        if section == "discovery":
+            from .discovery import DiscoverySettings
+            DiscoverySettings.parse(dict(parser.items(section)))
+            continue
         if section == "message" or section.startswith("message "):
             name = "default" if section == "message" else section[8:]
             if not NAME.fullmatch(name):
@@ -159,8 +163,8 @@ def load_sections(path: Path, parser=None):
             name = section[6:]
             if not NAME.fullmatch(name) or name == "default":
                 raise ValueError(f"自定义事件名称无效：{section}")
-            from .event_registry import REGISTRY
-            if name in REGISTRY:
+            from .event_registry import REGISTRY, is_discovered_name
+            if name in REGISTRY or is_discovered_name(name):
                 raise ValueError(f"自定义事件不得覆盖内置事件：{name}")
             options = dict(parser.items(section))
             required = {"source", "object", "field", "condition", "threshold"}
@@ -195,7 +199,7 @@ def load_sections(path: Path, parser=None):
                 raise ValueError("自定义事件最多 32 个")
         else:
             raise ValueError(f"不支持的 monitor.cfg 配置节：{section}")
-    from .event_registry import definition
+    from .event_registry import definition, is_discovered_name
     from .handlers import parse_handlers
     from .policy import validate_modes
     if parser.has_section("events"):
@@ -203,7 +207,7 @@ def load_sections(path: Path, parser=None):
     for kind in messages:
         if kind != "default":
             entry = definition(kind, rules)
-            if not entry or not entry.forwardable:
+            if not is_discovered_name(kind) and (not entry or not entry.forwardable):
                 raise ValueError(f"消息配置引用未知或不可转发事件：{kind}")
     handlers = parse_handlers(parser, rules, templates)
     return messages, tuple(rules), handlers, reliability, templates

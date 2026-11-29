@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .custom_config import EventRule, Reliability
+from .discovery import DiscoverySettings
 from .handlers import HandlerConfig
 from .handlers import agent_url as resolve_agent_url
 
@@ -31,6 +32,7 @@ class Settings:
     reliability: Reliability = field(default_factory=Reliability)
     chamber_object: str = ""
     message_templates: dict[str, str] = field(default_factory=dict)
+    discovery: DiscoverySettings = field(default_factory=DiscoverySettings)
 
     @classmethod
     def load(cls) -> "Settings":
@@ -87,7 +89,9 @@ class Settings:
                    hermes_agent_url=agent_url, event_modes=modes,
                     message_fields=message_fields, event_rules=event_rules,
                     handler_config=handler_config, reliability=reliability, message_templates=templates,
-                    chamber_object=get("KALICO_CHAMBER_OBJECT"))
+                    chamber_object=get("KALICO_CHAMBER_OBJECT"),
+                    discovery=DiscoverySettings.parse({key.removeprefix('KALICO_DISCOVERY_').lower(): value
+                        for key, value in overrides.items() if key.startswith('KALICO_DISCOVERY_')}))
 
     @property
     def ws_url(self) -> str:
