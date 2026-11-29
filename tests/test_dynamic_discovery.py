@@ -144,7 +144,7 @@ async def test_scan_manifest_and_subscription_fields(tmp_path):
     try:
         m = Monitor(cfg, db)
         status = {"vibration": {"event_manifest": {"schema": 1, "events": {"alarm": {}}}},
-                  "heater_bed": {"temperature": 100}}
+                  "heater_bed": {"temperature": 100}, "thermal": {"events": []}}
         response = MagicMock()
         response.__aenter__ = AsyncMock(return_value=response)
         response.__aexit__ = AsyncMock(return_value=False)
@@ -159,9 +159,15 @@ async def test_scan_manifest_and_subscription_fields(tmp_path):
         await m.discovery.scan(session, cfg.moonraker_url, {}, set(status))
         key = dynamic_kind("klipper", "vibration", "alarm")
         assert key in m.discovery.catalog
-        assert m.discovery.objects == {"vibration"}
+        assert m.discovery.objects == {"vibration", "thermal"}
         objects = m._subscriptions(())[0]["params"]["objects"]
         assert objects["vibration"] == ["event_manifest", "events"]
+        assert objects["thermal"] == ["event_manifest", "events"]
+        m.discovery.observe_status({"thermal": {"events": [event("overheat")]}})
+        thermal = dynamic_kind("klipper", "thermal", "overheat")
+        assert thermal in m.discovery.catalog
+        assert routes_for(thermal, m.event_modes) == ("direct",)
+        assert any(row["kind"] == thermal for row in db.unrouted())
         assert objects["heater_bed"] is None
         assert "filament_force" not in objects
         await m.discovery.scan(session, cfg.moonraker_url, {}, set(status))

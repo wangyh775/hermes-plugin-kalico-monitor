@@ -228,13 +228,17 @@ class DynamicDiscovery:
             return False
         manifest = value.get("event_manifest")
         declared = isinstance(manifest, dict) and type(manifest.get("schema")) is int and manifest["schema"] == 1
-        supported = False
-        if declared and isinstance(manifest.get("events"), dict):
+        supported = declared and isinstance(manifest.get("events"), dict)
+        if supported:
             for name, spec in list(manifest["events"].items())[:LIMIT]:
                 if isinstance(spec, dict):
                     supported |= self.register("klipper", source, name, spec.get("severity", "info")) is not None
         journal = value.get("events")
         if isinstance(journal, list):
+            # An empty journal can become populated after installation.
+            # Subscribing is safe; only validated records are ever forwarded.
+            supported = True
+
             def order(event):
                 if isinstance(event, dict):
                     boot, seq = event.get("boot_id"), event.get("seq")
