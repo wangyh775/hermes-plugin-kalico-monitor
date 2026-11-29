@@ -357,7 +357,7 @@ class DynamicDiscovery:
                     if isinstance(status, dict):
                         for name in batch:
                             if self.observe_object(name, status.get(name), ingest=False):
-                                if name == OBJECT or len(self.objects) < 64:
+                                if name in self.objects or len(self.objects) < 64:
                                     self.objects.add(name)
                             else:
                                 self.objects.discard(name)

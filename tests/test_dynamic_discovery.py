@@ -248,3 +248,118 @@ def test_unified_configuration_and_message_editor(tmp_path, capsys):
         assert json.loads(capsys.readouterr().out)["dynamic"] is True
     finally:
         db.close()
+
+
+def filament_event(seq, kind, **extra):
+    boot = "c" * 32
+    return {"schema": 1, "boot_id": boot, "seq": seq, "event_id": f"{boot}:{seq}",
+            "kind": kind, **extra}
+
+
+def filament_packet(data, method=None):
+    return {"jsonrpc": "2.0", "method": method or "notify_filament_force_" + data["kind"],
+            "params": [data]}
+
+
+def test_filament_manifest_automatic_registration_without_old_switch(tmp_path):
+    cfg = settings(tmp_path)
+    db = Outbox(cfg.sqlite_path, cfg.printer)
+    try:
+        m = Monitor(cfg, db)
+        manifest = {"schema": 1, "events": {"pause": {"severity": "warning"},
+                    "resume": {"severity": "info"}, "jam_detected": {"severity": "warning"}}}
+        response = MagicMock()
+        response.__aenter__ = AsyncMock(return_value=response)
+        response.__aexit__ = AsyncMock(return_value=False)
+        response.json = AsyncMock(return_value={"result": {"status": {
+            "filament_force": {"event_manifest": manifest, "events": []}}}})
+        agent_response = MagicMock()
+        agent_response.__aenter__ = AsyncMock(return_value=agent_response)
+        agent_response.__aexit__ = AsyncMock(return_value=False)
+        agent_response.json = AsyncMock(return_value={"result": {"agents": []}})
+        session = MagicMock()
+        session.post.return_value = response
+        session.get.return_value = agent_response
+        import asyncio
+
+        asyncio.run(m.discovery.scan(session, cfg.moonraker_url, {}, {"filament_force"}))
+        keys = [dynamic_kind("klipper", "filament_force", name) for name in ("pause", "resume")]
+        assert set(m.discovery.catalog) == set(keys)
+        assert all(routes_for(key, m.event_modes) == ("direct",) for key in keys)
+        assert not db.unrouted()
+        assert m._subscriptions(())[0]["params"]["objects"]["filament_force"] == ["event_manifest", "events"]
+        assert read_catalog(cfg.sqlite_path, cfg.printer).keys() == m.discovery.catalog.keys()
+        old = filament_event(1, "jam_detected", window={"samples": [[0, 1]]})
+        pause = filament_event(2, "pause", incident_id=old["event_id"])
+        m.discovery.observe_status({"filament_force": {"events": [old, pause]}})
+        assert [row["kind"] for row in db.unrouted()] == [keys[0]]
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("native_first", [False, True])
+def test_filament_both_paths_preserve_identity_and_incident(tmp_path, native_first):
+    cfg = settings(tmp_path, watch_nozzle_force=True)
+    db = Outbox(cfg.sqlite_path, cfg.printer)
+    first = filament_event(1, "jam_detected", window={"samples": [[0, 4200]]})
+    pause = filament_event(2, "pause", incident_id=first["event_id"], pause_id="fault:1")
+    resume = filament_event(3, "resume", incident_id=first["event_id"], resume_mode="manual")
+    future = filament_event(4, "future_alarm", incident_id=first["event_id"])
+    values = [first, pause, resume, future]
+    key = dynamic_kind("klipper", "filament_force", "pause")
+    try:
+        m = Monitor(cfg, db)
+        if native_first:
+            for value in values:
+                assert m.discovery.observe_packet(filament_packet(value))
+        m.discovery.observe_status({"filament_force": {"events": values}})
+        for value in values:
+            assert not m.discovery.observe_packet(filament_packet(value))
+        rows = db.unrouted()
+        assert len(rows) == 4
+        assert {row["incident_key"] for row in rows} == {"filament_force:" + first["event_id"]}
+        assert {row["kind"] for row in rows} == {"filament_jam_detected", key,
+            dynamic_kind("klipper", "filament_force", "resume"),
+            dynamic_kind("klipper", "filament_force", "future_alarm")}
+        assert next(json.loads(row["payload"]) for row in rows if row["kind"] == key) == pause
+        assert db.get_meta("filament_cursors_v1", {})[first["boot_id"]] == 4
+    finally:
+        db.close()
+    db = Outbox(cfg.sqlite_path, cfg.printer)
+    try:
+        m = Monitor(cfg, db)
+        assert key in m.discovery.catalog
+        m.discovery.observe_status({"filament_force": {"events": values}})
+        assert not m.discovery.observe_packet(filament_packet(pause))
+        assert len(db.unrouted()) == 4
+    finally:
+        db.close()
+
+
+def test_filament_legacy_and_discovery_flags_and_invalid_payload(tmp_path):
+    key = dynamic_kind("klipper", "filament_force", "pause")
+    cfg = settings(tmp_path, watch_nozzle_force=True, event_modes=f"{key}=off")
+    db = Outbox(cfg.sqlite_path, cfg.printer)
+    try:
+        m = Monitor(cfg, db)
+        first = filament_event(1, "jam_detected", window={"samples": [[0, 10]]})
+        pause = filament_event(2, "pause")
+        assert not m.discovery.observe_packet(filament_packet(pause, "notify_filament_force_resume"))
+        bad = filament_event(2, "pause", window={"samples": [[0, float("nan")]]})
+        assert not m.discovery.observe_packet(filament_packet(bad))
+        m.discovery.observe_status({"filament_force": {"events": [first, pause]}})
+        assert routes_for(key, m.event_modes) == ()
+        assert len(db.unrouted()) == 2
+        assert not m.discovery.observe_packet(filament_packet(filament_event(3, "future", password="hidden")))
+        assert len(db.unrouted()) == 2
+    finally:
+        db.close()
+    other = Outbox(tmp_path / "disabled.db", cfg.printer)
+    try:
+        d = DynamicDiscovery(other, parse_modes(""), DiscoverySettings(enabled=False), filament_legacy=True)
+        d.observe_status({"filament_force": {"events": [first, pause]}})
+        assert not d.catalog
+        assert [row["kind"] for row in other.unrouted()] == ["filament_jam_detected"]
+        assert not d.observe_packet(filament_packet(pause))
+    finally:
+        other.close()

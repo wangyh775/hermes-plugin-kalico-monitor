@@ -25,3 +25,8 @@ No new transport, plugin dependency, printer commands, Kiln integration or Handl
 
 
 The unified Rich/Questionary configuration center lists dynamic events in the original source categories, supports search, inheritance, explicit routing and Direct message editing. Reopen the menu to refresh the stored catalog. No legacy numbered editor is reintroduced (plain fallback remains).
+
+
+## Filament Force integration
+
+Filament Force is scanned along with other plugins (prioritized in each scan batch). Its optional event_manifest allows new event kinds to be registered without a fault. Existing nine event keys and their legacy watch_nozzle_force switch are preserved. Additional valid kinds inherit the discovery default, independent of the legacy switch; turn discovery or its individual transports off to stop new ingestion, or set an event route off to retain records without notification. Both the journal and notify_filament_force_<kind> native packets use the same tracker, boot/sequence cursor, force-window validation and canonical key. New kinds use the stable discovered_klipper_* namespace and retain incident linkage and payload. Older producer versions without the manifest can still be discovered on first observation. Ordinary paused/resumed events remain independent. Real-time packets can arrive before older journal entries; a sequence-gap alert is an observed gap, not proof of permanent loss. Reopen the event editor to refresh its catalog. The optional producer component must actually register a named notification to broadcast it; journal discovery does not require that component. Previously discarded journal entries are only recoverable if still retained upstream. No printer commands are executed.

@@ -58,3 +58,8 @@ kalico-monitor config --check
 
 
 统一 Rich/Questionary 配置中心将动态事件归入原来源分类，支持搜索、继承、显式路由与 Direct 消息编辑。重新进入菜单读取最新持久化目录。不恢复旧版独立编号编辑器，保留新版纯文本回退。
+
+
+## filament_force 动态接入
+
+每轮扫描优先检查 filament_force，读取可选 event_manifest 与 events。原有9种事件名称及 watch_nozzle_force 开关不变；新增有效事件继承发现默认策略，独立于旧开关。关闭 discovery 或对应传输开关可停止新事件接入，事件路由 off 则仅关闭通知。原生 notify_filament_force_<kind> 与状态日志共享同一适配器、事件 ID、boot_id/seq 游标、受力窗口校验和去重逻辑。新增事件使用稳定 discovered_klipper_* 键，保留原始负载和故障关联。生产端声明目录后可在首次事件发生前注册；旧生产端无目录时首次观察到事件也可发现。普通 paused/resumed 不受影响。序列缺口表示观察到的缺号，实时广播先于旧日志时后续可能补齐，并不证明永久丢失。重新进入事件配置菜单读取最新目录。原生广播仍需生产端实际注册对应通知，状态日志发现不依赖可选组件。历史已丢弃事件只能在上游日志仍保留时补读。不执行打印机动作。
