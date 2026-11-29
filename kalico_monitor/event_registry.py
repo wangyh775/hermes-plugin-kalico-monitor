@@ -120,7 +120,11 @@ NATIVE = {
     for method, title in {**_FORWARD, **_CATALOG_ONLY}.items()
 }
 REGISTRY = {**BUILTINS, **NATIVE}
-DISCOVERED_NAME = re.compile(r'^discovered_(native|agent|klipper)_[a-z0-9_]{1,48}_[a-f0-9]{16}
+DISCOVERED_NAME = re.compile(r"discovered_(native|agent|klipper)_[a-z0-9_]{1,48}_[a-f0-9]{16}")
+
+
+def is_discovered_name(kind):
+    return isinstance(kind, str) and DISCOVERED_NAME.fullmatch(kind) is not None
 
 
 def definition(kind: str, rules=()) -> EventDefinition | None:
@@ -139,74 +143,6 @@ def metadata(kind: str, payload=None, observed_method=None, trigger=None, *, ent
     Old rows lack provenance; infer only the category, never an observed method.
     """
     entry = entry or REGISTRY.get(kind)
-    if entry is None and isinstance(payload, dict) and payload.get("source") == "moonraker":
-        entry = EventDefinition(kind, "custom_rule", "moonraker", "", payload.get("object"))
-    return {
-        "schema_version": entry.schema_version if entry else 1,
-        "source_type": entry.source_type if entry else None,
-        "source": entry.source if entry else None,
-        "source_object": entry.source_object if entry else None,
-        "source_method": observed_method,
-        "trigger": trigger,
-    }
-
-
-def utc_timestamp(value: float) -> str:
-    return datetime.fromtimestamp(value, timezone.utc).isoformat()
-
-
-def row_metadata(row: dict) -> dict:
-    raw = row.get("origin")
-    if raw:
-        try:
-            value = json.loads(raw)
-            if isinstance(value, dict):
-                return value
-        except (TypeError, ValueError):
-            pass
-    payload = row.get("payload")
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except ValueError:
-            payload = None
-    return metadata(row["kind"], payload)
-
-
-def validate_payload(kind, payload, severity):
-    """Validate payload families; allow old producers with missing payload."""
-    if severity not in {"info", "warning", "critical"}:
-        raise ValueError("invalid severity")
-    if payload is None:
-        return
-    if not isinstance(payload, dict):
-        raise ValueError("payload must be an object")
-    entry = REGISTRY.get(kind)
-    if entry and entry.payload_schema == "rpc_params_v1" and not isinstance(payload.get("params"), list):
-        raise ValueError("native params must be a list")
-)
-
-
-def is_discovered_name(kind):
-    return isinstance(kind, str) and DISCOVERED_NAME.fullmatch(kind) is not None
-
-
-def definition(kind: str, rules=()) -> EventDefinition | None:
-    if kind in REGISTRY:
-        return REGISTRY[kind]
-    for rule in rules:
-        if rule.name == kind:
-            return EventDefinition(kind, "custom_rule", "moonraker", "自定义数值规则", rule.object,
-                                   severity=rule.severity, default_mode=rule.mode, payload_schema="threshold_v1")
-    return None
-
-
-def metadata(kind: str, payload=None, observed_method=None, trigger=None) -> dict:
-    """Describe origin separately from the actual observed trigger.
-
-    Old rows lack provenance; infer only the category, never an observed method.
-    """
-    entry = REGISTRY.get(kind)
     if entry is None and isinstance(payload, dict) and payload.get("source") == "moonraker":
         entry = EventDefinition(kind, "custom_rule", "moonraker", "", payload.get("object"))
     return {

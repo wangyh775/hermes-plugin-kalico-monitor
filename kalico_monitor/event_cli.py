@@ -6,7 +6,8 @@ import json
 import urllib.request
 
 from .custom_config import load_sections
-from .discovery import DiscoverySettings, entries as discovered_entries, read_catalog
+from .discovery import DiscoverySettings, read_catalog
+from .discovery import entries as discovered_entries
 from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition, metadata
 from .handlers import agent_url
 from .monitor_cfg import cfg_path
