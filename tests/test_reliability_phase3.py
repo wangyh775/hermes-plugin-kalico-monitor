@@ -243,3 +243,34 @@ async def test_terminal_http_rejection_does_not_block_recovery(tmp_path, monkeyp
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         db.close()
+
+
+def test_filament_cursor_transaction_abort(tmp_path):
+    from kalico_monitor.filament_events import FilamentEventTracker
+
+    db = Outbox(tmp_path / "db", "PEEK")
+    boot = "a" * 32
+
+    def packet(seq):
+        return {"filament_force": {"events": [{"schema": 1, "boot_id": boot,
+                 "seq": seq, "event_id": f"{boot}:{seq}", "kind": "jam_detected",
+                 "window": {"samples": [[0, 12], [.1, 4300]]}}]}}
+
+    try:
+        tracker = FilamentEventTracker(db)
+        assert tracker.observe(packet(1), {}) == 1
+        with db.conn:
+            db.conn.execute("""CREATE TRIGGER injected_cursor_failure BEFORE INSERT ON metadata
+                WHEN NEW.key='filament_cursors_v1'
+                BEGIN SELECT RAISE(ABORT, 'injected cursor failure'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="injected cursor failure"):
+            tracker.observe(packet(4), {})
+        assert db.get_meta("filament_cursors_v1") == {boot: 1}
+        assert len(db.unrouted()) == 1
+        with db.conn:
+            db.conn.execute("DROP TRIGGER injected_cursor_failure")
+        assert tracker.observe(packet(4), {}) == 1
+        assert db.get_meta("filament_cursors_v1") == {boot: 4}
+        assert len(db.unrouted()) == 3
+    finally:
+        db.close()

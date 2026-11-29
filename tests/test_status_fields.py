@@ -4,9 +4,11 @@ from __future__ import annotations
 import pytest
 
 from kalico_monitor import bootstrap, status
+from kalico_monitor.config_ui import edit_status
 from kalico_monitor.quick import execute, format_status
 from kalico_monitor.setup import defaults, read_env, save_env, validate_field
 from kalico_monitor.status_fields import DEFAULT_CONFIG, parse_fields, remaining_time
+from kalico_monitor.terminal_ui import Terminal
 
 
 @pytest.fixture
@@ -98,20 +100,18 @@ def test_remaining_unavailable_on_idle_or_insufficient_progress(sample):
 
 
 def test_interactive_status_selection_and_cancel():
-    choices = iter(["4", "s"])  # remove nozzle while keeping other defaults
-    changed = bootstrap.select_status_fields(
-        DEFAULT_CONFIG, ask=lambda _: next(choices), out=lambda _: None)
+    choices = iter(["nozzle", "save"])  # remove nozzle while keeping other defaults
+    changed = edit_status(DEFAULT_CONFIG, Terminal(lambda _: next(choices), lambda _: None))
     assert "nozzle" not in parse_fields(changed)
     assert len(parse_fields(changed)) == 7
-    cancelled = bootstrap.select_status_fields(
-        DEFAULT_CONFIG, ask=lambda _: "0", out=lambda _: None)
+    cancelled = edit_status(DEFAULT_CONFIG, Terminal(lambda _: "back", lambda _: None))
     assert cancelled == DEFAULT_CONFIG
 
 
 def test_reconfigure_menu_stages_field_changes_without_committing():
     values = defaults()
     values["HERMES_WEBHOOK_SECRET"] = "s" * 64
-    replies = iter(["12", "4", "s", "11", "y"])
+    replies = iter(["status", "KALICO_STATUS_FIELDS", "nozzle", "save", "back", "save", "y"])
     changed = bootstrap.reconfigure_menu(
         values, ask=lambda _: next(replies), out=lambda _: None)
     assert changed == {"KALICO_STATUS_FIELDS":

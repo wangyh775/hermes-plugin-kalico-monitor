@@ -52,3 +52,5 @@ ruff check .
 The tests exercise failure and rollback paths, not physical hardware. Verify actual Moonraker/Hermes/Feishu traffic and sustained storage behavior on the device. Monitor is not a printer safety system.
 
 Historical implementation notes: [phase 1](archive/EVENT_RELIABILITY.md), [phase 2](archive/EVENT_RELIABILITY_PHASE2.md), [phase 3](archive/EVENT_RELIABILITY_PHASE3.md). Archived descriptions are historical, not current defaults.
+
+PR #27 integration retains optional `sensor_fault` ingestion when a producer emits it and source incident linkage for new journal rows without rewriting the original payload. The producer's main branch may not emit this event. Old duplicate supervision, separate SQLite executor, HTTP status probe and dead-letter replay are intentionally not reintroduced. See [historical branch notes](archive/PR27_SECOND_RELIABILITY_REVIEW.md).

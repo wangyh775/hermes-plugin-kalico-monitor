@@ -91,9 +91,9 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
             continue
         if group == "legacy":
             name = ui.choose("选择需要移除的策略",
-                             [Choice(n, n) for n in unknown] + [Choice("back", "返回")])
+                             [Choice(f"event:{n}", n) for n in unknown] + [Choice("back", "返回")])
             if name != "back" and ui.confirm("移除该策略？"):
-                policies.pop(name, None)
+                policies.pop(name.removeprefix("event:"), None)
             continue
         if group == "search":
             query = ui.text("搜索事件名称或描述（留空返回）：").casefold()
@@ -111,10 +111,12 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
                 else:
                     mode = effective_mode(entry.kind, policies, rules).upper()
                     label = mode if entry.kind in policies else f"{mode} (继承)"
-                items.append(Choice(entry.kind, f"{entry.kind} · {entry.description} · {label}"))
+                items.append(Choice(f"event:{entry.kind}",
+                                    f"{entry.kind} · {entry.description} · {label}"))
             name = ui.choose("选择事件", items + [Choice("back", "返回分类")])
             if name == "back":
                 break
+            name = name.removeprefix("event:")
             entry = entries[name]
             ui.heading(name, f"{entry.description} | {entry.source_type} | {entry.severity}")
             if not entry.forwardable:
@@ -183,11 +185,17 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
     """Stage edits only. Callers retain their own persistence/apply boundaries."""
     original = {**defaults(), **values}
     pending = dict(original)
+    tested_connection = None
+    tested_ok = False
     while True:
         ui.heading("KALICO MONITOR", ("配置并同步 Hermes" if apply else "本地配置")
                    + f" | {pending['KALICO_PRINTER_NAME']} | "
                    + f"{len(changes_between(original, pending))} 项未保存修改")
-        ui.line(f"Moonraker: {pending['MOONRAKER_URL']} · 连接状态：未测试", "muted")
+        connection = (pending["MOONRAKER_URL"], pending["MOONRAKER_API_KEY"])
+        connection_status = ("未测试" if connection != tested_connection
+                             else "HTTP 已验证" if tested_ok else "HTTP 测试失败")
+        ui.line(f"Moonraker: {pending['MOONRAKER_URL']} · {connection_status}",
+                "muted" if connection != tested_connection else "success" if tested_ok else "error")
         choices = [Choice(k, title) for k, (title, _) in GROUPS.items()]
         choices.insert(3, Choice("events", "事件管理与路由"))
         choices += [Choice("show", "查看配置摘要"), Choice("test", "测试 Moonraker HTTP"),
@@ -210,7 +218,8 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
         if group == "test":
             from .setup import test_moonraker
 
-            test_moonraker(pending, ui.line)
+            tested_ok = test_moonraker(pending, ui.line)
+            tested_connection = connection
             continue
         if group == "save":
             if apply:
@@ -232,6 +241,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                 ui.line(f"配置校验失败：{exc}", "error")
                 continue
             changes = review_changes(original, pending, ui)
+            ui.line("配置字段与事件路由校验通过；尚未写入。", "success")
             if apply and not changes:
                 ui.line("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
                 return {}

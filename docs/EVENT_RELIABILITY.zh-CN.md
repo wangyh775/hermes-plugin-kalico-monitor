@@ -52,3 +52,5 @@ ruff check .
 模拟故障及事务测试不能替代实机验收；仍需在设备验证真实通信、飞书通知与长期数据库增长。Monitor 不是打印机实时安全保护系统。
 
 历史开发记录：[第一轮](archive/EVENT_RELIABILITY.zh-CN.md)、[第二轮](archive/EVENT_RELIABILITY_PHASE2.zh-CN.md)、[第三轮](archive/EVENT_RELIABILITY_PHASE3.zh-CN.md)。归档仅记录当时实现，不代表当前默认参数。
+
+PR #27 整合保留上游可选 `sensor_fault` 事件及新增日志的源故障关联，不修改原始载荷。生产端 main 不一定已经产生该事件。旧分发监督、独立 SQLite 线程、额外 HTTP 探测及死信重投不重新引入。详见[历史分支记录](archive/PR27_SECOND_RELIABILITY_REVIEW.md)。

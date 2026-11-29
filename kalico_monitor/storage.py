@@ -210,6 +210,15 @@ class Outbox:
                 raise ValueError("critical event cannot be persisted") from exc
             return WriteResult(digest, "quarantined")
         incident = (alert.payload or {}).get("incident_key")
+        # Source linkage is transport metadata only; never rewrite the producer payload.
+        if alert.kind.startswith("filament_") and alert.source_id:
+            source = alert.payload or {}
+            boot = source.get("boot_id")
+            root = source.get("incident_id") or source.get("event_id")
+            if isinstance(boot, str) and isinstance(root, str):
+                prefix, sep, seq = root.partition(":")
+                if sep and prefix == boot and seq.isascii() and seq.isdecimal() and len(seq) <= 19:
+                    incident = "filament_force:" + root
         self.conn.execute("""INSERT OR IGNORE INTO alerts
             (id,kind,severity,filename,detail,created,next_retry,payload,origin,incident_key)
             VALUES (?,?,?,?,?,?,?,?,?,?)""", (digest, alert.kind, alert.severity,
