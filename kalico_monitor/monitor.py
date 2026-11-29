@@ -20,7 +20,6 @@ from .discovery import DynamicDiscovery
 from .event_registry import REGISTRY
 from .events import Alert, EventProcessor
 from .filament_events import OBJECT as FILAMENT_OBJECT
-from .filament_events import FilamentEventTracker
 from .handlers import agent_url
 from .native_events import NativeEventAdapter
 from .notifier import PermanentPayloadError, deliver
@@ -57,7 +56,8 @@ class Monitor:
         for rule in settings.event_rules:
             self.event_modes.setdefault(rule.name, rule.mode)
         self.store = store
-        self.discovery = DynamicDiscovery(store, self.event_modes, settings.discovery)
+        self.discovery = DynamicDiscovery(store, self.event_modes, settings.discovery,
+                                          filament_legacy=settings.watch_nozzle_force)
         self.native_events = NativeEventAdapter(store, self.event_modes)
         cancelled = store.reconcile_policy(self.event_modes)
         if cancelled:
@@ -66,7 +66,7 @@ class Monitor:
         self.last_heartbeat_at = float("-inf")
         self.last_status_received_at: float | None = None
         self.reporter = PeriodicReporter(store, settings.progress_report_minutes)
-        self.filament_tracker = FilamentEventTracker(store) if settings.watch_nozzle_force else None
+        self.filament_tracker = self.discovery.filament_tracker if settings.watch_nozzle_force else None
         self.rule_engine = RuleEngine(store, settings.event_rules, reliability=settings.reliability)
         self.last_stored_state = store.get_state()
         self.klippy_down_since: float | None = None
@@ -192,10 +192,8 @@ class Monitor:
             alerts[:] = [replace(alert, received_at=received_at, source_eventtime=source_eventtime,
                                  source_clock_id=self.clock_id if source_eventtime is not None else None)
                          for alert in alerts]
-        if self.subscription_active and self.filament_tracker is not None:
-            self.filament_tracker.observe(processor.status, current, source_method=source_method)
         if self.subscription_active:
-            self.discovery.observe_status(processor.status)
+            self.discovery.observe_status(processor.status, current, source_method=source_method)
         self._save(current, alerts, source_method=source_method, received_at=received_at,
                    source_eventtime=source_eventtime)
 
@@ -463,7 +461,10 @@ class Monitor:
         force = self.settings.watch_nozzle_force
         discovered = subscribe_request(force, extra_objects=extras)
         for name in sorted(self.discovery.objects):
-            discovered['params']['objects'].setdefault(name, ['event_manifest', 'events'])
+            if name == FILAMENT_OBJECT and discovered['params']['objects'].get(name) == ['events']:
+                discovered['params']['objects'][name] = ['event_manifest', 'events']
+            else:
+                discovered['params']['objects'].setdefault(name, ['event_manifest', 'events'])
         candidates = [
             discovered,
             subscribe_request(force, extra_objects=extras),
