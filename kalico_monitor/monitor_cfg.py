@@ -5,13 +5,13 @@ Connection credentials and HMAC secrets deliberately remain in monitor.env.
 """
 from __future__ import annotations
 
-import configparser
 import os
 import re
 import tempfile
 from pathlib import Path
 
-from .policy import EVENT_MODES, parse_modes
+from .event_registry import BUILTINS, NATIVE
+from .policy import EVENT_MODES, mode_for, parse_modes
 
 MONITOR_OPTIONS = {
     "progress_report_minutes": "KALICO_PROGRESS_REPORT_MINUTES",
@@ -23,14 +23,8 @@ PRINTER_OPTIONS = {"name": "KALICO_PRINTER_NAME", "moonraker_url": "MOONRAKER_UR
 STATUS_OPTIONS = {"fields": "KALICO_STATUS_FIELDS", "chamber_object": "KALICO_CHAMBER_OBJECT"}
 HERMES_OPTIONS = {"direct_chat_id": "KALICO_DIRECT_CHAT_ID", "agent_chat_id": "KALICO_AGENT_CHAT_ID"}
 CFG_KEYS = frozenset((*MONITOR_OPTIONS.values(), "KALICO_EVENT_MODES"))
-LIFECYCLE_EVENTS = (
-    "started", "paused", "resumed", "complete", "cancelled", "error",
-    "stalled", "print_progress", "klippy_shutdown", "klippy_disconnected",
-    "klippy_recovered", "moonraker_unreachable", "moonraker_recovered",
-    "nozzle_force_anomaly", "filament_jam_detected", "filament_runout_detected",
-    "filament_diagnosis_result", "filament_jam_confirmed", "filament_z_adjusted",
-    "filament_recovery_started", "filament_recovery_verified", "filament_recovery_failed",
-)
+# Compatibility alias for older imports; registry is the canonical definition.
+LIFECYCLE_EVENTS = tuple(BUILTINS)
 _VALID_KIND = re.compile(r"^[A-Za-z0-9_]+$")
 
 
@@ -42,27 +36,15 @@ def cfg_path(env_path: Path | None = None, values: dict[str, str] | None = None)
             (env_path or Path("~/.config/kalico-monitor/monitor.env").expanduser()).with_suffix(".cfg"))
 
 
-def _parser() -> configparser.ConfigParser:
-    parser = configparser.ConfigParser(interpolation=None, strict=True, delimiters=(":", "="))
-    parser.optionxform = str
-    return parser
-
-
 def read_cfg(path: Path) -> dict[str, str]:
-    """Parse only the documented sections; never execute shell or G-code."""
-    if not path.exists():
-        return {}
-    if path.is_symlink():
-        raise ValueError(f"拒绝读取符号链接形式的 Monitor CFG：{path}")
-    parser = _parser()
-    try:
-        with path.open(encoding="utf-8") as stream:
-            parser.read_file(stream)
-    except (configparser.Error, UnicodeError) as exc:
-        raise ValueError(f"Monitor CFG 格式错误：{path}: {exc}") from exc
-    if parser.defaults() or set(parser.sections()) - {"monitor", "events", "hermes", "printer", "status"}:
-        raise ValueError("monitor.cfg 只支持 [monitor]、[events]、[hermes]、[printer] 和 [status]，不支持 [DEFAULT] 或未知节")
+    return load_cfg(path)[0]
 
+
+def load_cfg(path: Path):
+    """One parser and validator for base settings, rules, templates and handlers."""
+    from .custom_config import _parser, load_sections
+    parser = _parser(path)
+    sections = load_sections(path, parser)
     from .setup import validate_field  # Deferred to keep the parser import-light.
     values: dict[str, str] = {}
     if parser.has_section("monitor"):
@@ -91,7 +73,7 @@ def read_cfg(path: Path) -> dict[str, str]:
         value = ",".join(pairs)
         parse_modes(value)
         values["KALICO_EVENT_MODES"] = value
-    return values
+    return values, sections
 
 
 def render_cfg(values: dict[str, str]) -> str:
@@ -129,7 +111,12 @@ def render_cfg(values: dict[str, str]) -> str:
 
 def save_cfg(path: Path, values: dict[str, str]) -> None:
     """Atomic 0600 replacement, failing closed on symlinks or invalid values."""
-    content = render_cfg(values)
+    from .custom_config import load_extensions, preserved_extension_text
+    from .policy import validate_modes
+
+    _, rules = load_extensions(path)
+    validate_modes(parse_modes(values.get("KALICO_EVENT_MODES", "")), rules)
+    content = render_cfg(values) + preserved_extension_text(path)
     if path.is_symlink():
         raise ValueError(f"拒绝覆盖符号链接形式的 Monitor CFG：{path}")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -151,7 +138,7 @@ def edit_events(current: str, ask=input, out=print) -> str:
     """Interactive per-event mode editor; no file modifications until confirmed."""
     policies = parse_modes(current)
     original = current
-    events = list(LIFECYCLE_EVENTS)
+    events = list(LIFECYCLE_EVENTS) + [name for name, item in NATIVE.items() if item.forwardable]
     for name in policies:
         if name not in events and name != "default":
             events.append(name)
@@ -159,7 +146,7 @@ def edit_events(current: str, ask=input, out=print) -> str:
         out("\n事件路由 (off=关闭 / direct=直推飞书 / agent=模型分析 / both=两路)")
         out(f"[d] 默认策略: {policies['default']}")
         for i, name in enumerate(events, 1):
-            out(f"[{i}] {name}: {policies.get(name, policies['default'])}")
+            out(f"[{i}] {name}: {mode_for(name, policies)}")
         out("[a] 添加自定义事件  [s] 保存  [0] 取消")
         choice = ask("请选择事件：").strip().lower()
         if choice == "0":

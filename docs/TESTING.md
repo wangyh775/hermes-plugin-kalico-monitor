@@ -2,25 +2,12 @@
 
 English | [简体中文](TESTING.zh-CN.md) · [Home](../README.md)
 
-> Reference: main commit 0c47b84 (PR #21 merged). Read-only monitor; live printer–Hermes–Feishu acceptance outstanding.
+Run `python -m pytest -q` and `ruff check .` on the intended revision. CI on Python 3.10/3.12 covers simulated failures, rollback, subscription fencing, deduplication, window forwarding, route independence and configuration. It does not prove physical delivery.
 
-## Automated
+- Verify HTTP/WS, service heartbeat, optional objects and login-free startup.
+- Verify real authorized Direct and Agent notifications separately; check source ID, window samples, database and receipt.
+- Test network loss/restart safely, and confirm no duplicate IDs; record gaps due to retention.
+- Confirm off suppresses disallowed pending routes, both retries independently, and no printer commands are issued.
+- Monitor disk growth and latency; back up config and database. Do not create a real overload for a notification test.
 
-```bash
-.venv/bin/python -m pip install -e '.[test]'
-.venv/bin/python -m pytest -q
-ruff check .
-```
-
-CI uses Python 3.10/3.12 and Ruff. Tests simulate lifecycle transitions, optional subscription fallback, route policy, outbox migration, event replay across restart, payload forwarding, configuration and setup. They do not prove live delivery.
-
-## Acceptance checklist
-
-- Verify read-only HTTP and WS and service heartbeat; check login-free startup.
-- Real authorized chat: status/temp/alerts/health; test direct and agent route separately. Confirm no LLM for direct; accepted is not final delivery.
-- Safe supervised producer event; compare source ID and samples with SQLite and webhook event field. Verify generic paused remains separate.
-- Reconnect within producer retention; no duplicate source event. Test a longer disconnect separately and document possible loss.
-- Verify off suppresses pending disallowed routes; both has independent retry state. Protect secrets and back up DB.
-- Confirm Monitor does not issue G-code; printer remains protected when network/Monitor/Hermes is down.
-
-Record versions, endpoint/route with credentials redacted, timestamps, IDs and actual outcomes. Real printer/Hermes/Feishu acceptance not yet recorded.
+Record versions, redacted endpoints, IDs and actual observations. See [reliability](EVENT_RELIABILITY.md).

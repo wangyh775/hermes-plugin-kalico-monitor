@@ -1,48 +1,63 @@
-# 事件接口
+# 事件与只读命令
 
-简体中文 | [English](EVENTS.md) · [首页](../README.zh-CN.md)
+本页以当前 main 代码为准。**Kalico 本地负责控制；Monitor 只读识别事件；Hermes 负责投递。**
 
-> 依据 main 提交 0c47b84（PR #21 已合并）。Monitor 只读，打印机—Hermes—飞书实机验收尚未完成。
 
-下列为 Monitor 路由名称，并非全部是 Moonraker 原生方法。生命周期由 print_stats 推导；连接通知和超时独立；受力事件携带生产方负载，暂停独立。
+## PR #19 开发预览
 
-| kind | 触发 | 级别 |
-|---|---|---|
-| `started` | 状态推导开始 | info |
-| `paused` | 打印转暂停 | warning |
-| `resumed` | 暂停转打印 | info |
+新增 CFG 配置、四种事件路由、飞书双路目标、事件列表与观察、模拟通知及配置应用命令。完整参数、命令和限制见[新版配置参考](CONFIGURATION.zh-CN.md#pr-19cfg-配置与事件管理开发预览)。当前为 Draft，尚未完成 CI 与实机验收；下文旧版 ENV 说明仍适用于主分支。
+
+
+## 事件清单
+
+| kind | 触发条件 | 级别 |
+| --- | --- | --- |
 | `complete` | 打印完成 | info |
-| `cancelled` | 取消打印 | info |
+| `cancelled` | 打印取消 | info |
+| `paused` | 打印暂停 | warning |
 | `error` | 打印错误 | critical |
-| `stalled` | 配置的停滞 | warning |
-| `print_progress` | 定时报告 | info |
-| `klippy_shutdown` | 固件停机 | critical |
-| `klippy_disconnected` | 固件确认断连 | critical |
-| `klippy_recovered` | 固件恢复 | info |
-| `moonraker_unreachable` | Moonraker 不可达 | critical |
-| `moonraker_recovered` | Moonraker 恢复 | info |
-| `nozzle_force_anomaly` | 旧回弹异常 | warning |
-| `filament_jam_detected` | 疑似堵头 | warning |
-| `filament_runout_detected` | 断料/送料异常 | warning |
-| `filament_diagnosis_result` | 浮空诊断结果 | info |
-| `filament_jam_confirmed` | 重复高阻力 | critical |
-| `filament_z_adjusted` | 补偿偏移确认 | info |
-| `filament_recovery_started` | 恢复验证 | info |
-| `filament_recovery_verified` | 健康窗口 | info |
-| `filament_recovery_failed` | 已覆盖失败路径 | warning |
+| `klippy_shutdown` | Klippy Shutdown | critical |
+| `klippy_disconnected` | Klippy 断连超出确认窗口 | critical |
+| `klippy_recovered` | Klippy 恢复连接 | info |
+| `moonraker_unreachable` | Moonraker WebSocket 不可达 | critical |
+| `moonraker_recovered` | Moonraker 订阅恢复 | info |
+| `stalled` | 打印进度长时间不变 | warning |
+| `print_progress` | 打印中的定时报告 | info |
 
-Webhook 外层：printer、kind、severity、filename、detail、occurred_at、alert_id，可选 event（新受力事件）。occurred_at 是本地接收/入库时间，不是 MCU 时间。HMAC-SHA256 对 timestamp + '.' + 原始正文签名；X-Webhook-Timestamp、X-Webhook-Signature-V2、X-Request-ID。源 ID 跨重连去重，投递可重试，不保证传输严格一次。Agent 接收不等于最终投递。
+`stalled` 默认关闭；`print_progress` 默认关闭；`filament_force` 订阅默认关闭。G-code 文本中的 `Bad probe`、`Probing failed` 目前仅作为近期故障上下文，**不会单独触发告警**。
 
+## 事件来源说明
 
-## 生产方接口约定
+`started`、`paused`、`resumed` 是 Monitor 根据 Moonraker 状态转移**派生**的事件，不是同名 Moonraker 原生 Webhook。`filament_force.events` 是 Klippy 插件的结构化事件日志；`[event NAME]` 则允许 Monitor 根据 Moonraker 的数值状态生成只读阈值事件。详见 [事件配置](EVENT_ROUTER.zh-CN.md)。
 
-参见[生产方协议](https://github.com/wangyh775/klipper-filament-force/blob/main/docs/events.md)。嵌套 event 为原始 schema-1 字典，不以 Monitor 任务代次替代源 event_id。初始 incident_id=null，后续关联初始 event_id。source 为 band、hard、model_validation；force_g 在 band/model_validation 下为窗口特征，hard 下为触发采样相对基准绝对力，不一定是峰值。window.samples 为 [相对 MCU print-time 秒, 有符号标定 gf]，未减基准；window.force_ref_g 可为空。快照在主机故障处理生成，并非精确物理触发时刻；统计窗口独立保留。诊断脉冲均值/峰值为数组，improvement 可为空或超出 0–1。FAILED 不一定发 recovery_failed，还需查询打印机状态。
+## 零 LLM 快捷命令
 
-| Webhook 字段 | 类型 | 含义 |
-|---|---|---|
-| printer、kind、severity、filename、detail | 字符串 | Monitor 路由及文本 |
-| occurred_at | 字符串 | 本地入库时间，无时区偏移 |
-| alert_id | 字符串 | Monitor 告警 ID |
-| event | 对象，可选 | 源 schema-1 事件，含适用的受力窗口 |
+| 命令 | 作用 |
+| --- | --- |
+| `/kalico`、`/kalico status` | 打印状态、文件、进度、温度 |
+| `/kalico temp` | 喷嘴、热床实际及目标温度 |
+| `/kalico force` | 自定义力状态、回弹计数、阈值 |
+| `/kalico alerts` | 最近 5 条非定时告警及待投递数量 |
+| `/kalico health` | Monitor 心跳及队列长度 |
+| `/kalico help` | 帮助 |
 
-直推成功响应为 delivered/duplicate；Agent 为 accepted/duplicate（仅接收）。X-Request-ID = alert_id + :direct 或 :agent；HMAC-SHA256 十六进制签名针对 UTF-8 时间戳 + "." + 原始正文。双路独立状态与重试。不得仅凭事件到达就执行物理动作。CLI 模拟通知不包含源结构化事件，[模拟 JSON](examples/jam-event.json) 可用于离线接口测试。
+所有远程快捷命令需要 `KALICO_ALLOWED_CHAT_IDS` 授权，且不执行 G-code。插件另外提供 `kalico_status`、`kalico_force`、`kalico_monitor_health` 三个只读 Agent 工具；Agent 工具调用可能涉及 LLM，**零 LLM 特性仅指斜杠命令与 `deliver_only` 告警**。
+
+## 通知流程与当前限制
+
+```text
+Kalico -> Moonraker 状态订阅 -> Monitor 事件识别
+       -> SQLite outbox -> HMAC Hermes Webhook -> 飞书
+```
+
+只有 Hermes Webhook 返回 `delivered` 或 `duplicate` 才认为投递成功；网络恢复可能补发历史报告。报告进度按文件位置估算，不代表成型质量。
+
+现已支持严格的 `monitor.cfg` 数值阈值规则、Direct 字段选择；不支持任意代码或自动打印机控制。详见 [事件配置](EVENT_ROUTER.zh-CN.md)。
+
+## filament_force 事件（新插件）
+
+开启已有的 KALICO_WATCH_NOZZLE_FORCE=1（可由 monitor.cfg 的 watch_nozzle_force 配置），Monitor 仅订阅 `filament_force.events`，旧 `nozzle_force_monitor` 告警不再产生。不会发送 G-code。
+
+支持 filament_jam_detected、filament_runout_detected、filament_diagnosis_result、filament_jam_confirmed、filament_z_adjusted、filament_recovery_started、filament_recovery_verified、filament_recovery_failed。各事件可配置 direct/agent/both/off；普通 paused/resumed 等生命周期事件仍独立发送。源事件 ID 由 Klippy boot_id 与序号组成，SQLite 去重，完整传输 payload 保存到 alerts.payload 并通过签名 Webhook JSON 的 event 字段发送；直接通知模板仍使用简短 detail，代理路由可使用 event 数据（需对应 Hermes 模板）。堵头窗口为保峰降采样，不是全速原始 ADC 文件。
+
+Klippy 仅保存最近 16 条内存事件；断线过久或 Klippy 重启可能丢失未接收事件。Monitor 收到后持久化。协议见 [filament_force 事件文档](https://github.com/wangyh775/klipper-filament-force/blob/feature/diagnostic-recovery-fsm/docs/events.md)。
