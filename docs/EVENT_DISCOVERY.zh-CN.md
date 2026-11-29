@@ -55,3 +55,6 @@ kalico-monitor config --check
 原生 Component 通知与 Agent 事件没有通用完整事件名称目录，未声明事件须首次出现后发现；仅枚举 Agent 连接不等于枚举其事件。事件日志有界，不能保证断线期间全部补读。现有 filament_force 专用适配器不受影响。Handler/Skill 冻结，不执行打印机动作或集成 Kiln。实际 Moonraker 与 Hermes/飞书验收需在设备完成。
 
 官方接口：[Extensions](https://moonraker.readthedocs.io/en/latest/external_api/extensions/)、[JSON-RPC Notifications](https://moonraker.readthedocs.io/en/latest/external_api/jsonrpc_notifications/)、[Printer Status](https://moonraker.readthedocs.io/en/latest/external_api/printer/)。
+
+
+统一 Rich/Questionary 配置中心将动态事件归入原来源分类，支持搜索、继承、显式路由与 Direct 消息编辑。重新进入菜单读取最新持久化目录。不恢复旧版独立编号编辑器，保留新版纯文本回退。

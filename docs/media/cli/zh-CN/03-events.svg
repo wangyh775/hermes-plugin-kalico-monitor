@@ -5,7 +5,7 @@
 <g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
 <rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
 <text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">EVENT MANAGER</text>
-<text x="32" y="94" fill="#94a3b8" font-size="15">注册目录 ≠ 实际观测；原生事件默认关闭</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">注册目录 ≠ 实际观测；已知原生事件默认关闭</text>
 <text x="30" y="136" fill="#2dd4bf" xml:space="preserve">? 选择事件分类  ↑ ↓ / Enter</text>
 <text x="30" y="160" fill="#e2e8f0" xml:space="preserve">  默认通知策略：direct</text>
 <text x="30" y="184" fill="#e2e8f0" xml:space="preserve">  打印生命周期事件 · 6</text>

@@ -203,3 +203,48 @@ def test_cfg_reserved_name_template_and_editor(tmp_path):
     path.write_text("[discovery]\ndefault_mode: agent\n")
     with pytest.raises(ValueError):
         load_cfg(path)
+
+
+def test_unified_configuration_and_message_editor(tmp_path, capsys):
+    from kalico_monitor.config_ui import configure_session
+    from kalico_monitor.event_cli import main
+    from kalico_monitor.extension_ui import ExtensionDraft, messages_menu
+    from kalico_monitor.setup import defaults, read_env, save_local_config
+
+    env = tmp_path / "monitor.env"
+    cfg = env.with_suffix(".cfg")
+    values = defaults()
+    values.update(KALICO_MONITOR_DB=str(tmp_path / "db"), KALICO_PRINTER_NAME="PEEK",
+                  HERMES_WEBHOOK_SECRET="x" * 32)
+    db = Outbox(tmp_path / "db", "PEEK")
+    key = dynamic_kind("agent", "vendor", "alarm")
+    try:
+        d = DynamicDiscovery(db, parse_modes(""), DiscoverySettings())
+        assert d.observe_packet(agent("alarm", "vendor", event()))
+        save_local_config(env, values)
+        cfg.write_text(cfg.read_text() + "\n[discovery]\ndefault_mode: direct\n")
+        values = read_env(env)
+        draft = ExtensionDraft(cfg, env_path=env)
+        answers = iter(["events", "external", f"event:{key}", "off", "back", "save", "save", "y"])
+        output = []
+        pending = configure_session(values, Terminal(ask=lambda _: next(answers), out=output.append, lang="en"),
+                                    draft=draft)
+        assert parse_modes(pending["KALICO_EVENT_MODES"])[key] == "off"
+        assert any("Dynamic / Observed" in line for line in output)
+        answers = iter(["alarm", f"event:{key}", "template", "{printer} / {kind}", "y",
+                        "preview", "back", "", "back"])
+        messages_menu(draft, pending, Terminal(ask=lambda _: next(answers), out=output.append, lang="en"))
+        assert draft.sections(pending)[4][key] == "{printer} / {kind}"
+        assert any("PEEK / " + key in line for line in output)
+        save_local_config(env, pending, extensions=draft.text)
+        assert read_env(env)["KALICO_DISCOVERY_DEFAULT_MODE"] == "direct"
+        main(["events", "--file", str(env), "--source", "external", "--format", "json"])
+        rows = json.loads(capsys.readouterr().out)
+        row = next(row for row in rows if row["kind"] == key)
+        assert row["dynamic"] is True and row["available"] is True and row["mode"] == "off"
+        main(["events", "--file", str(env), "--source", "external", "--format", "table", "--lang", "en"])
+        assert "Observed" in capsys.readouterr().out
+        main(["events", "--file", str(env), "--info", key])
+        assert json.loads(capsys.readouterr().out)["dynamic"] is True
+    finally:
+        db.close()

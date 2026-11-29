@@ -188,7 +188,7 @@ def main(argv: list[str]) -> None:
                      else tr(row["description"], lang)] for row in rows]
             if any(row.get("dynamic") for row in rows):
                 columns.append(tr("动态状态", lang))
-                for cells, row in zip(data, rows):
+                for cells, row in zip(data, rows, strict=True):
                     cells.append(availability_label(catalog[row["kind"]], lang) if row.get("dynamic") else "—")
             table("EVENT REGISTRY", columns, data, lang=lang)
         return
