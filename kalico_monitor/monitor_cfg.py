@@ -109,14 +109,30 @@ def render_cfg(values: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def save_cfg(path: Path, values: dict[str, str]) -> None:
-    """Atomic 0600 replacement, failing closed on symlinks or invalid values."""
-    from .custom_config import load_extensions, preserved_extension_text
-    from .policy import validate_modes
+def validated_content(path: Path, values: dict[str, str], extensions: str | None = None):
+    """Validate exactly the complete candidate that will be written."""
+    import configparser
 
-    _, rules = load_extensions(path)
-    validate_modes(parse_modes(values.get("KALICO_EVENT_MODES", "")), rules)
-    content = render_cfg(values) + preserved_extension_text(path)
+    from .custom_config import load_sections, preserved_extension_text
+
+    if extensions is None:
+        extensions = preserved_extension_text(path)
+    content = render_cfg(values) + extensions
+    parser = configparser.ConfigParser(
+        interpolation=None, strict=True, delimiters=(":", "="))
+    parser.optionxform = str
+    try:
+        parser.read_string(content)
+    except configparser.Error as exc:
+        raise ValueError("Monitor CFG candidate is invalid") from exc
+    if parser.defaults():
+        raise ValueError("monitor.cfg 不支持 [DEFAULT] 节")
+    return content, load_sections(path, parser)
+
+
+def save_cfg(path: Path, values: dict[str, str], *, extensions: str | None = None) -> None:
+    """Atomic 0600 replacement, failing closed on symlinks or invalid values."""
+    content, _ = validated_content(path, values, extensions)
     if path.is_symlink():
         raise ValueError(f"拒绝覆盖符号链接形式的 Monitor CFG：{path}")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

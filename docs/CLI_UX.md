@@ -28,3 +28,9 @@ Local save never applies Hermes settings or restarts services.
 内置事件继承全局策略，自定义规则继承自身策略。注册不代表实际观测。
 消息模板与新增规则仍通过 monitor.cfg 管理。旧喷嘴力配置保留兼容读取，
 但不再显示。密钥和差异预览均脱敏。未执行保存不会写入配置。
+
+## Phase D/E
+
+Custom Events and Direct Messages edit a staged CFG extension draft. Rule edits use the existing parser; deletion fails while an event has references. Message fields/templates are mutually exclusive; reset inherits the default. Preview uses fake data, never sends a notification. A full CFG validation occurs before committing; edits to the file during a session cause a conflict warning. `kalico-monitor doctor [--offline]` checks saved configuration and services, not the draft. The same diagnostic view is available in the configuration center. Existing `config --apply` and installer confirmation are still required to restart services.
+
+自定义规则、Direct 消息字段及模板在草稿中编辑，支持恢复继承及模拟预览；有引用的规则不能直接删除。完整 CFG 校验通过后才保存；编辑期间发现磁盘 CFG 被修改则拒绝覆盖。综合诊断只读取已保存配置，不发送通知。Agent Handler 编辑仍使用 CFG。

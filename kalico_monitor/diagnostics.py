@@ -298,13 +298,31 @@ def collect(root: Path, hermes_home: Path, env_path: Path,
     return checks
 
 
-def show_checks(checks: list[Check]) -> bool:
-    for check in checks:
-        print(f"[{check.status}] {check.name}：{check.detail}")
-    failures = [check for check in checks if check.status == "FAIL"]
-    print(f"自检完成：{len(checks) - len(failures)} 项未失败，{len(failures)} 项失败。"
-          "WARN 表示尚未证明通过。")
-    return not failures
+def show_checks(checks: list[Check], ui=None) -> bool:
+    if ui is None:
+        from .terminal_ui import Terminal
+
+        ui = Terminal()
+    if ui.rich:
+        from rich.table import Table
+        from rich.text import Text
+
+        table = Table(title="KALICO MONITOR / Diagnostics", title_style="accent", expand=True)
+        table.add_column("状态", no_wrap=True)
+        table.add_column("检查项")
+        table.add_column("详细信息")
+        for check in checks:
+            style = {"PASS": "success", "WARN": "warning", "FAIL": "error"}.get(check.status)
+            table.add_row(Text(check.status, style=style or ""), Text(check.name), Text(check.detail))
+        ui.console.print(table)
+    else:
+        for check in checks:
+            ui.line(f"[{check.status}] {check.name}：{check.detail}")
+    counts = {status: sum(c.status == status for c in checks)
+              for status in ("PASS", "WARN", "FAIL")}
+    ui.line(f"自检完成：PASS {counts['PASS']} / WARN {counts['WARN']} / FAIL {counts['FAIL']}。"
+            " WARN 表示尚未证明通过。")
+    return not counts["FAIL"]
 
 
 def main(argv: list[str] | None = None) -> int:

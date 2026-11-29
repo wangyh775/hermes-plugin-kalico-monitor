@@ -775,6 +775,9 @@ class Monitor:
 def main():
     # Local configuration is explicit and never starts the monitor daemon.
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from .diagnostics import main as doctor_main
+        raise SystemExit(doctor_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "config":
         from .setup import main as config_main
         config_main(sys.argv[2:])

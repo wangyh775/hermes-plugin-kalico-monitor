@@ -20,7 +20,6 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from .custom_config import load_sections
 from .handlers import sync_routes
 from .notifier import make_request
 from .policy import parse_modes
@@ -334,7 +333,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
               *, manage_service: bool = True, test_connections: bool = True,
               overrides: dict[str, str] | None = None,
               install_plugin: bool = True, enable_plugin: bool = False,
-              verification_warnings: list[str] | None = None) -> list[Path]:
+              verification_warnings: list[str] | None = None,
+              extensions: str | None = None) -> list[Path]:
     if platform.system() != "Linux":
         raise RuntimeError("One-click systemd installer currently supports Linux only")
     if mode not in MODES:
@@ -387,9 +387,10 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
                     route.pop("deliver_extra", None)
         extra = route.get("deliver_extra") or {}
         previous[key] = str(extra.get("chat_id", ""))
-    from .monitor_cfg import cfg_path, save_cfg
+    from .monitor_cfg import cfg_path, save_cfg, validated_content
     monitor_cfg = cfg_path(env_path)
-    _, rules, handlers, _, _ = load_sections(monitor_cfg)
+    # Webhook URLs are derived below, so validate the extension candidate separately.
+    _, (_, rules, handlers, _, _) = validated_content(monitor_cfg, previous, extensions)
     sync_routes(config["platforms"]["webhook"]["extra"]["routes"], handlers, raw)
     after_stream = io.StringIO()
     yaml_editor().dump(config, after_stream)
@@ -441,10 +442,13 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
         if hermes_changed:
             atomic_write_yaml(config_path, config)
             touched.append(config_path)
-        save_env(env_path, previous)
         touched.append(env_path)
-        save_cfg(monitor_cfg, previous)
+        save_env(env_path, previous)
         touched.append(monitor_cfg)
+        if extensions is None:
+            save_cfg(monitor_cfg, previous)
+        else:
+            save_cfg(monitor_cfg, previous, extensions=extensions)
         if unit_changed:
             fd, temp = tempfile.mkstemp(prefix=".kalico-service-", dir=unit.parent)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -512,12 +516,14 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
 
 
 def reconfigure_menu(values: dict[str, str], ask=input, out=print,
-                     secret_ask=None, *, rules=()) -> dict[str, str] | None:
+                     secret_ask=None, *, rules=(), draft=None, path=None,
+                     hermes_home=None) -> dict[str, str] | None:
     from .config_ui import configure_session
     from .terminal_ui import Terminal
 
     try:
-        return configure_session(values, Terminal(ask, out, secret_ask), apply=True, rules=rules)
+        return configure_session(values, Terminal(ask, out, secret_ask), apply=True, rules=rules,
+                                 draft=draft, path=path, hermes_home=hermes_home)
     except (EOFError, KeyboardInterrupt):
         out("\n已取消；未修改配置。")
         return None
@@ -541,13 +547,16 @@ def main(argv: list[str] | None = None) -> None:
     config_path = hermes_home / "config.yaml"
     env_path = args.env_file.expanduser().resolve()
     overrides = None
+    draft = None
     if args.reconfigure:
         if not env_path.is_file():
             parser.error("尚未找到安装配置，请先运行 bash install.sh")
         current = read_env(env_path)
+        from .extension_ui import ExtensionDraft
         from .monitor_cfg import cfg_path
 
-        overrides = reconfigure_menu(current, rules=load_sections(cfg_path(env_path))[1])
+        draft = ExtensionDraft(cfg_path(env_path))
+        overrides = reconfigure_menu(current, draft=draft, path=env_path, hermes_home=hermes_home)
         if overrides is None:
             print("已取消；未修改配置和插件。")
             return
@@ -581,19 +590,23 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(2, "插件尚未启用；配置未修改。\\n")
     else:
         print("Hermes 插件已存在并在配置中启用，跳过重复安装。")
-    if args.reconfigure and not overrides and not install_plugin and not enable_plugin:
+    if (args.reconfigure and not overrides and not install_plugin and not enable_plugin
+            and not (draft and draft.changed)):
         print("当前配置没有变更，Hermes 插件也已启用，无需重复部署。")
         return
 
     verification_warnings: list[str] = []
     try:
+        if draft:
+            draft.assert_unchanged()
         backups = configure(root, hermes_home, moonraker, args.printer, args.mode,
                             args.chat_id, env_path, config_path,
                             manage_service=not args.no_service,
                             test_connections=not args.skip_checks,
                             overrides=overrides, install_plugin=install_plugin,
                             enable_plugin=enable_plugin,
-                            verification_warnings=verification_warnings)
+                            verification_warnings=verification_warnings,
+                            extensions=draft.text if draft and draft.changed else None)
     except Exception as exc:
         parser.exit(1, f"安装或验证失败：{exc}\n配置已尽可能恢复；检查 Hermes 和 systemd 状态。\n")
     print("重新配置已应用并完成服务同步。" if args.reconfigure else

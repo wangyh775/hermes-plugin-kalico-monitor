@@ -181,16 +181,19 @@ def review_changes(original, pending, ui):
 
 
 def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = False,
-                      rules=(), path=None) -> dict[str, str] | None:
+                      rules=(), path=None, draft=None, hermes_home=None) -> dict[str, str] | None:
     """Stage edits only. Callers retain their own persistence/apply boundaries."""
     original = {**defaults(), **values}
     pending = dict(original)
     tested_connection = None
     tested_ok = False
     while True:
+        extension_count = len(draft.diff()) if draft else 0
+        if draft:
+            rules = draft.sections(pending)[1]
         ui.heading("KALICO MONITOR", ("配置并同步 Hermes" if apply else "本地配置")
                    + f" | {pending['KALICO_PRINTER_NAME']} | "
-                   + f"{len(changes_between(original, pending))} 项未保存修改")
+                   + f"{len(changes_between(original, pending)) + extension_count} 项未保存修改")
         connection = (pending["MOONRAKER_URL"], pending["MOONRAKER_API_KEY"])
         connection_status = ("未测试" if connection != tested_connection
                              else "HTTP 已验证" if tested_ok else "HTTP 测试失败")
@@ -198,16 +201,35 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                 "muted" if connection != tested_connection else "success" if tested_ok else "error")
         choices = [Choice(k, title) for k, (title, _) in GROUPS.items()]
         choices.insert(3, Choice("events", "事件管理与路由"))
+        if draft:
+            choices += [Choice("rules", "自定义事件规则"), Choice("messages", "Direct 消息编辑"),
+                        Choice("doctor", "综合诊断（已保存配置）")]
         choices += [Choice("show", "查看配置摘要"), Choice("test", "测试 Moonraker HTTP"),
                     Choice("save", "预览并确认配置"), Choice("back", "退出")]
         group = ui.choose("配置中心", choices)
         if group == "back":
-            if not changes_between(original, pending) or ui.confirm("放弃未保存修改？"):
+            if (not changes_between(original, pending) and not extension_count
+                    or ui.confirm("放弃未保存修改？")):
                 return None
             continue
         if group == "events":
             pending["KALICO_EVENT_MODES"] = edit_event_routes(
                 pending["KALICO_EVENT_MODES"], ui, rules)
+            continue
+        if group in {"rules", "messages"}:
+            from .extension_ui import messages_menu, rules_menu
+
+            (rules_menu if group == "rules" else messages_menu)(draft, pending, ui)
+            continue
+        if group == "doctor":
+            import os
+            from pathlib import Path
+
+            from .diagnostics import collect, show_checks
+
+            ui.line("诊断读取磁盘已保存配置，不包含当前草稿；不发送通知。", "muted")
+            home = hermes_home or Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser()
+            show_checks(collect(Path(__file__).resolve().parents[1], home, path), ui=ui)
             continue
         if group == "show":
             ui.heading("CONFIGURATION", str(path) if path else "")
@@ -230,6 +252,9 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                     ui.line("未检测到有效密钥；确认后自动生成并同步。", "warning")
             try:
                 validate_all(pending)
+                if draft:
+                    draft.assert_unchanged()
+                    rules = draft.sections(pending)[1]
                 modes = parse_modes(pending["KALICO_EVENT_MODES"])
                 validate_modes(modes, rules)
                 for rule in rules:
@@ -242,7 +267,10 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                 continue
             changes = review_changes(original, pending, ui)
             ui.line("配置字段与事件路由校验通过；尚未写入。", "success")
-            if apply and not changes:
+            if draft:
+                for section, operation in draft.diff():
+                    ui.line(f"[{section}]：{operation}", "accent")
+            if apply and not changes and not extension_count:
                 ui.line("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
                 return {}
             note = ("确认配置变更？下一步仍需确认同步 Hermes 与服务。"

@@ -212,22 +212,20 @@ def save_env(path: Path, values: dict[str, str]) -> None:
             os.unlink(temp)
 
 
-def save_local_config(path: Path, values: dict[str, str]) -> None:
+def save_local_config(path: Path, values: dict[str, str], *, extensions: str | None = None) -> None:
     """Safely write the ENV and CFG pair, rolling both back on errors.
 
     Values are prevalidated and prior file bytes captured before any change.
     This is failure-atomic for ordinary exceptions; a power cut between two
     replacements still requires recovery from the retained backups.
     """
-    from .custom_config import preserved_extension_text
-    from .monitor_cfg import cfg_path, render_cfg, save_cfg
+    from .monitor_cfg import cfg_path, save_cfg, validated_content
 
     values = validate_all(values)
     cfg = cfg_path(path)
     if path == cfg:
         raise ValueError("monitor.env 和 monitor.cfg 不能是同一文件")
-    render_cfg(values)  # Validate the second file before modifying either.
-    preserved_extension_text(cfg)  # Validate extensions before writing either file.
+    validated_content(cfg, values, extensions)  # Validate the complete candidate before writing.
     targets = (cfg, path)
     for target in targets:
         if target.is_symlink():
@@ -236,8 +234,11 @@ def save_local_config(path: Path, values: dict[str, str]) -> None:
                  for target in targets}
     touched: list[Path] = []
     try:
-        save_cfg(cfg, values)
         touched.append(cfg)
+        if extensions is None:
+            save_cfg(cfg, values)
+        else:
+            save_cfg(cfg, values, extensions=extensions)
         # Mark the env before writing: a monkeypatched/partial failure must
         # restore its bytes as well as the already-written cfg file.
         touched.append(path)
@@ -296,18 +297,22 @@ def test_moonraker(values: dict[str, str], out=print, timeout: int = 4) -> bool:
 
 def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool:
     from .config_ui import configure_session
-    from .custom_config import load_sections
+    from .extension_ui import ExtensionDraft
     from .monitor_cfg import cfg_path
     from .terminal_ui import Terminal
 
     ui = Terminal(ask, out, secret_ask)
-    rules = load_sections(cfg_path(path))[1]
-    values = configure_session(read_env(path), ui, rules=rules, path=path)
+    draft = ExtensionDraft(cfg_path(path))
+    values = configure_session(read_env(path), ui, path=path, draft=draft)
     if values is None:
         ui.line("已放弃，未修改配置文件。")
         return False
     try:
-        save_local_config(path, values)
+        draft.assert_unchanged()
+        if draft.changed:
+            save_local_config(path, values, extensions=draft.text)
+        else:
+            save_local_config(path, values)
     except (OSError, ValueError) as exc:
         ui.line(f"保存失败，配置已尝试回滚：{type(exc).__name__}: {exc}", "error")
         return False

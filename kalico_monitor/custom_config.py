@@ -217,6 +217,11 @@ def preserved_extension_text(path: Path) -> str:
     """Preserve validated extensions when the interactive wizard rewrites CFG."""
     parser = _parser(path)
     load_sections(path, parser)
+    return extension_text(parser)
+
+
+def extension_text(parser: configparser.ConfigParser) -> str:
+    """Serialize extension sections, preserving multiline values."""
     lines: list[str] = []
     for section in parser.sections():
         if section in BASE_SECTIONS:
