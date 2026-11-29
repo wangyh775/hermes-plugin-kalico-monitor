@@ -339,11 +339,12 @@ def main(argv: list[str] | None = None) -> None:
         from .bootstrap import configure
         home = Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser()
         warnings: list[str] = []
-        configure(Path(__file__).resolve().parents[1], home, values["MOONRAKER_URL"],
+        from .terminal_ui import show_apply_result
+
+        backups = configure(Path(__file__).resolve().parents[1], home, values["MOONRAKER_URL"],
                   values["KALICO_PRINTER_NAME"], "direct", "", path.resolve(), home / "config.yaml",
                   overrides=values, install_plugin=False, verification_warnings=warnings)
-        for warning in warnings:
-            print(warning)
+        show_apply_result(backups, warnings)
         raise SystemExit(2 if warnings else 0)
     if args.check:
         values = validate_all(read_env(path))

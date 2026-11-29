@@ -122,3 +122,25 @@ class Terminal:
                 selected.remove(key)
             else:
                 selected.append(key)
+
+
+def show_apply_result(backups, warnings, *, service_managed=True, checks_run=True, ui=None):
+    """Report confirmed outcomes without implying real end-to-end validation."""
+    ui = ui or Terminal()
+    ui.heading("APPLY RESULT", "配置应用完成" if not warnings else "配置已保留 · 部分验证未通过")
+    ui.line("[PASS] Monitor 配置文件已写入", "success")
+    if service_managed:
+        ui.line("[PASS] Monitor 服务运行状态已检查", "success")
+    else:
+        ui.line("[SKIP] 未管理 Monitor 服务", "muted")
+    ui.line("[INFO] Hermes 路由配置已同步；不代表 Gateway 已加载插件", "muted")
+    ui.line("配置备份：" + (", ".join(str(p) for p in backups) if backups else "无旧文件备份"))
+    if not checks_run:
+        ui.line("[SKIP] 网络及飞书通知链路未检查", "muted")
+    elif warnings:
+        for warning in warnings:
+            ui.line(f"[WARN] {warning}", "warning")
+        ui.line("外部验证未通过，配置与服务已保留，不是安装回滚。", "warning")
+    else:
+        ui.line("[PASS] 已通过本次 Moonraker / Webhook / 测试通知检查", "success")
+    ui.line("[TODO] Agent 推理、真实事件及飞书 /kalico status 仍需实际验收", "muted")

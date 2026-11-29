@@ -91,3 +91,26 @@ def test_extension_transaction_rolls_back_on_env_failure(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         save_local_config(env, values, extensions=draft.text)
     assert cfg.read_bytes() == original
+
+
+def test_symlink_draft_refuses_read(tmp_path):
+    target = tmp_path / "target"
+    target.write_text("[monitor]\n")
+    link = tmp_path / "monitor.cfg"
+    link.symlink_to(target)
+    with pytest.raises(ValueError):
+        ExtensionDraft(link)
+
+
+def test_apply_result_distinguishes_skip_and_warning():
+    from kalico_monitor.terminal_ui import show_apply_result
+
+    ui, output = scripted()
+    show_apply_result([], [], service_managed=False, checks_run=False, ui=ui)
+    assert any("[SKIP] 未管理" in line for line in output)
+    assert any("[SKIP] 网络" in line for line in output)
+    assert not any("[PASS] 已通过本次" in line for line in output)
+    ui, output = scripted()
+    show_apply_result([], ["测试通知失败"], ui=ui)
+    assert any("[WARN] 测试通知失败" in line for line in output)
+    assert any("不是安装回滚" in line for line in output)

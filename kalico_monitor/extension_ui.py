@@ -23,6 +23,8 @@ from .terminal_ui import Choice, Terminal
 class ExtensionDraft:
     def __init__(self, path: Path):
         self.path = path
+        if path.is_symlink():
+            raise ValueError("拒绝读取符号链接配置")
         self.original_bytes = path.read_bytes() if path.exists() else None
         self.parser = _parser(path)
         self.original = extension_text(self.parser)
@@ -138,7 +140,7 @@ def rules_menu(draft: ExtensionDraft, values, ui: Terminal):
                 if action == "edit":
                     edit_rule(draft, values, ui, name)
                 elif action == "delete" and ui.confirm("删除此规则？仍有引用时将拒绝删除。"):
-                    draft.update(values, lambda p: p.remove_section(f"event {name}"))
+                    draft.update(values, lambda p, name=name: p.remove_section(f"event {name}"))
         except ValueError as exc:
             ui.line(f"未暂存：{exc}", "error")
 
@@ -196,7 +198,7 @@ def edit_message(draft, values, kind, ui):
                                         list(fields.get(kind, fields["default"])))
                 value = ",".join(parse_field_list(",".join(selected)))
                 if ui.confirm("暂存字段配置？"):
-                    draft.update(values, lambda p: replace(p, {"fields": value}))
+                    draft.update(values, lambda p, value=value: replace(p, {"fields": value}))
             elif action == "template":
                 ui.line("支持 {field}，用字面 \\n 表示换行；留空取消。")
                 ui.line("可用字段：" + ", ".join(sorted(MESSAGE_FIELDS)), "muted")
@@ -206,7 +208,7 @@ def edit_message(draft, values, kind, ui):
                 if raw:
                     template = validate_template(raw.replace("\\n", "\n"), MESSAGE_FIELDS)
                     if ui.confirm("暂存模板（覆盖字段列表）？"):
-                        draft.update(values, lambda p: replace(p, {"template": template}))
+                        draft.update(values, lambda p, template=template: replace(p, {"template": template}))
             fields, _, _, _, templates = draft.sections(values)
         except ValueError as exc:
             ui.line(f"未暂存：{exc}", "error")

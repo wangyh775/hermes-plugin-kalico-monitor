@@ -609,22 +609,10 @@ def main(argv: list[str] | None = None) -> None:
                             extensions=draft.text if draft and draft.changed else None)
     except Exception as exc:
         parser.exit(1, f"安装或验证失败：{exc}\n配置已尽可能恢复；检查 Hermes 和 systemd 状态。\n")
-    print("重新配置已应用并完成服务同步。" if args.reconfigure else
-          "安装成功；已注册 Hermes 插件、Webhook，并启动 Monitor 服务。")
-    print("Hermes kalico-monitor 插件：文件存在、启用配置已验证。")
-    print("命令是否被运行中的 Gateway 加载，仍需在飞书实际测试 /kalico status。")
-    print("配置备份：" + (", ".join(str(p) for p in backups) if backups else "首次安装无旧文件"))
-    if args.skip_checks:
-        print("已跳过网络及飞书连通性检查；请手动验收。")
-    elif verification_warnings:
-        print("Moonraker 预检查已通过，Monitor 本地配置和服务已更新。")
-        print("外部通知链路未验证成功（不会因此回滚或禁用 Monitor）：")
-        for warning in verification_warnings:
-            print(f"  - {warning}")
-        print("建议检查 Hermes Gateway 和飞书投递；修复后可重试配置验证。")
-    else:
-        print("Moonraker HTTP、Hermes Webhook /health 和飞书测试通知均已通过。")
-    print("Agent 推理和真实打印事件仍需在部署环境中单独验收。")
+    from .terminal_ui import show_apply_result
+
+    show_apply_result(backups, verification_warnings, service_managed=not args.no_service,
+                      checks_run=not args.skip_checks)
 
     if not args.no_service:
         # Linger is account-wide: enable it only after a confirmed successful
