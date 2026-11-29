@@ -1,55 +1,120 @@
-# Configuration center — CLI UX (A–C)
+# Configuration center and terminal user guide
 
-Run `kalico-monitor config` (local save only), or `bash install.sh --reconfigure`
-(stage changes, confirm, then synchronize the existing Hermes and systemd setup).
-Both share the same menus, field validators, event registry and staged review.
-Use arrow keys and Enter; Space toggles status fields. Select Back to return,
-or Ctrl+C to cancel. Set `KALICO_MONITOR_PLAIN=1` or `NO_COLOR=1` for
-plain numbered prompts. Noninteractive inspection flags retain their output.
+English | [简体中文](CLI_UX.zh-CN.md) · [Home](../README.md)
 
-The Event Manager groups registered events by source, supports searching by name
-or description, and edits existing custom rules' notification modes. Catalog-only
-events are read-only; native forwardable events inherit off, built-in events
-inherit the global policy, and custom rules inherit their own configured mode.
-Registry membership is not evidence of live firmware support.
-Message templates and rule creation still use monitor.cfg (phase D).
-The old nozzle-force setting is retained for file compatibility, not exposed
-in the new configuration menu. Secrets are masked, including in the diff.
-Installer-managed webhook URLs are derived by bootstrap; local mode can edit them.
-Local save never applies Hermes settings or restarts services.
+Applies to PR #31 (CLI phases A–G). Dynamic discovery in the separate PR #33 is not yet integrated. All paired SVGs follow source menus and output structure with synthetic values; **not live screenshots or acceptance evidence**. See [installation](INSTALL.md), [configuration](CONFIGURATION.md) and [commands](COMMANDS.md).
 
-## 中文
+## 1. Open the configuration center
 
-`kalico-monitor config` 仅保存本地配置；`bash install.sh --reconfigure`
-使用同一配置中心，确认后沿用原有安装器同步 Hermes 和服务。
-方向键选择、Enter 确认、Space 勾选字段；返回菜单或 Ctrl+C 取消。
-`KALICO_MONITOR_PLAIN=1` / `NO_COLOR=1` 可使用纯文本编号菜单。
-事件按来源分类，支持名称/描述搜索；目录事件只读，原生事件默认关闭，
-内置事件继承全局策略，自定义规则继承自身策略。注册不代表实际观测。
-消息模板与新增规则仍通过 monitor.cfg 管理。旧喷嘴力配置保留兼容读取，
-但不再显示。密钥和差异预览均脱敏。未执行保存不会写入配置。
+```bash
+.venv/bin/kalico-monitor config
+bash install.sh --reconfigure
+```
 
-## Phase D/E
+![Configuration center](media/cli/en/01-config-center.svg)
 
-Custom Events and Direct Messages edit a staged CFG extension draft. Rule edits use the existing parser; deletion fails while an event has references. Message fields/templates are mutually exclusive; reset inherits the default. Preview uses fake data, never sends a notification. A full CFG validation occurs before committing; edits to the file during a session cause a conflict warning. `kalico-monitor doctor [--offline]` checks saved configuration and services, not the draft. The same diagnostic view is available in the configuration center. Existing `config --apply` and installer confirmation are still required to restart services.
+Use ↑/↓, Enter, Space for checkboxes, Back to navigate and Ctrl+C to cancel. Exiting with unsaved changes asks for confirmation. Non-TTY, TERM=dumb, NO_COLOR or KALICO_MONITOR_PLAIN use numbered prompts; e.g. `KALICO_MONITOR_PLAIN=1 .venv/bin/kalico-monitor config`. The heading reports local/apply mode, printer name, staged change count and HTTP test status; Not tested is not a disconnected state. HTTP success does not verify WebSocket or Feishu.
 
-自定义规则、Direct 消息字段及模板在草稿中编辑，支持恢复继承及模拟预览；有引用的规则不能直接删除。完整 CFG 校验通过后才保存；编辑期间发现磁盘 CFG 被修改则拒绝覆盖。综合诊断只读取已保存配置，不发送通知。Agent Handler 编辑仍使用 CFG。
+## 2. Connections, destinations and monitoring
 
-The installer and `config --apply` share the application summary; PASS, WARN and SKIP are distinguished, and simulated previews do not imply actual notification delivery.
+![Printer and secret settings](media/cli/en/02-connection.svg)
 
-## Phase F — output and language
+Printer connection: name, URL and optional API key. Enter retains ordinary fields, `-` clears when valid. Hermes & destinations: Direct/Agent endpoints, signing secret and chat IDs; an empty destination inherits the Hermes default chat. Installer mode derives endpoints, local mode allows editing. Secrets are masked; webhook secret can be generated. Monitoring: disconnect ≥5 seconds, stall 0 disables, progress 0 disables or 5–1440 minutes. Data & permissions: database path and inbound chat allowlist (not outbound routing). The legacy watch_nozzle_force switch is retained in CFG but hidden in the UI; enable the existing filament_force bridge using [configuration](CONFIGURATION.md).
 
-- `kalico-monitor config --lang en` / `bash install.sh --reconfigure --lang en` (default `zh`). Switch Language / 语言 in the configuration center; this is session-only. `KALICO_MONITOR_LANG=en` sets the default for new commands.
-- `kalico-monitor events --format table --lang en`, `handlers --format json`, `incidents list --format table`, `dead-letters list --format json`, `storage status --format plain`, `doctor --format json`.
-- `auto` renders lists as tables in capable terminals; redirected outputs preserve legacy formats. `plain` preserves legacy formats; `json` provides structured list output; `table` explicitly requests tables. Detail queries, discovery and raw WebSocket watch retain JSON; test sends remain unchanged.
-- CLI-owned navigation/labels are localized; backend diagnostics/errors, user values, persisted event IDs, raw JSON, actual notification rendering and custom templates remain unchanged. No locale changes to daemon logs or the Hermes bot.
+## 3. Event manager
 
-中文：配置中心支持会话内中英文切换；环境变量可设置新命令默认语言。表格只改变终端显示，不改变事件语义、JSON 结构或消息通知语言。部分底层错误、诊断详情保留原文。
+![Event categories](media/cli/en/03-events.svg)
 
-## Phase G — transaction and terminal hardening
+Browse categories or search names/descriptions. Registered does not imply live firmware support. Catalog-only events cannot be forwarded. Built-ins inherit the global policy; known native forwardable notifications default off; custom rules inherit their own mode. Explicit settings win. Unregistered/obsolete policies may only be removed.
 
-Both CFG and ENV are checked for changes since opening the editor. Apply checks all transaction targets before writing; symlinks and aliased targets are refused. Single Ctrl+C during writes triggers best-effort rollback, with failures reported. This is optimistic detection, not a cross-process lock or power-loss journal. Plain checkbox cancellation does not materialize inherited settings. DB inspection reads the configured DB path without a webhook secret; `--file` selects the environment file. Templates that cannot round-trip through INI (e.g. comment-prefixed lines) are rejected. Existing ambiguous duplicate default message sections must be corrected manually.
+![Route selection](media/cli/en/04-route.svg)
 
-中文：编辑期间检测 ENV/CFG 外部修改；应用前检查目标路径，拒绝符号链接及别名。单次 Ctrl+C 触发尽力回滚，不等价于并发锁或断电事务。取消消息字段不会生成覆盖项。存储检查无需签名密钥。无法无损写回 INI 的模板拒绝暂存；重复默认消息节需手工修复。
+| Mode | Meaning |
+|---|---|
+| Inherit | Remove the event override |
+| off | Disable notification, not source tracking |
+| direct | Deterministic notification, no LLM |
+| agent | Hermes Agent endpoint must be configured |
+| both | Independent routes and retries |
 
-Configuration backups are opened exclusively with mode 0600 before any data is copied. Automated prompt tests exercise Questionary arrow keys, Space, Enter and Ctrl+C using a virtual input/output session; this is not an SSH or device acceptance test.
+Confirm event changes stages edits, not a file save. The critical fault shortcut changes only klippy_shutdown and filament_jam_confirmed. See [routing](EVENT_ROUTING.md).
+
+## 4. Custom numeric rules
+
+![Rule editor](media/cli/en/05-rule.svg)
+
+Custom event rules → Add rule or select an existing rule → Edit. Fill name, Moonraker object, field, comparator gt/ge/lt/le, threshold, duration and cooldown (seconds), severity and mode. Confirm to stage, up to 32 rules. A referenced rule cannot be deleted before its references are removed. Example values are illustrative, not printing recommendations. Verify object via `kalico-monitor discover` and field on the printer.
+
+```ini
+[event chamber_high]
+source: moonraker
+object: temperature_sensor chamber
+field: temperature
+condition: gt
+threshold: 150
+duration: 10
+cooldown: 60
+severity: warning
+mode: direct
+```
+
+Rules only generate numeric-condition events; no G-code or actions.
+
+## 5. Status fields and Direct messages
+
+![Status field selection](media/cli/en/06-fields.svg)
+
+Status display fields affect /kalico status; select at least one field. Empty chamber object means auto-discover. Direct messages are separate.
+
+![Simulated preview](media/cli/en/07-preview.svg)
+
+Direct message editor → search (empty shows all) → global default or event → Select message fields, Edit template, Simulated preview or Reset / inherit. Fields and templates are mutually exclusive; placeholders use the existing allowlist, literal `\n` denotes newline, no expressions. Example: `{printer} | {kind}\nforce: {force_g} gf`. Preview uses the production renderer with synthetic data; no webhook, LLM or printer action. Actual Hermes/Feishu formatting is not verified by preview. Agent Handler remains CFG-only and frozen.
+
+## 6. Review, save and apply
+
+![Review and confirmation](media/cli/en/08-review.svg)
+
+Review & confirm configuration validates the complete ENV/CFG candidate and shows redacted field changes and extension additions/modifications/removals. Secrets are hidden. Concurrent file changes, unsafe aliases or symlinks block writing. Cancel before save leaves files unchanged. Atomic per-file replacement, private backups and best-effort rollback are not cross-process locking or cross-file power-loss atomicity.
+
+| Entry point | Files | Hermes and services |
+|---|---|---|
+| config → confirm | Local write | No synchronization/restart |
+| config --apply | Confirm saved settings | Synchronize routes and services |
+| install.sh --reconfigure | Stage, review and confirm | Installer confirmation then synchronize |
+
+```bash
+.venv/bin/kalico-monitor config --show
+.venv/bin/kalico-monitor config --check
+.venv/bin/kalico-monitor config --apply
+```
+
+![Apply outcome](media/cli/en/10-apply.svg)
+
+PASS, WARN and SKIP are distinct. Failed external checks can retain applied configuration and service state; they are not an installation rollback. Real events and Agent inference require acceptance.
+
+## 7. Diagnostics and output
+
+![Diagnostics](media/cli/en/09-diagnostics.svg)
+
+Diagnostics in the configuration center read saved files, not the draft. Doctor sends no notification; PASS is a successful check, WARN is unverified/risk, FAIL is failure. Exit 2 if any FAIL, otherwise 0 including WARN.
+
+```bash
+.venv/bin/kalico-monitor doctor --offline
+.venv/bin/kalico-monitor doctor --format table
+.venv/bin/kalico-monitor doctor --format json
+.venv/bin/kalico-monitor events --format table --lang en
+.venv/bin/kalico-monitor handlers --format json
+.venv/bin/kalico-monitor incidents list --format table
+.venv/bin/kalico-monitor dead-letters list --format json
+.venv/bin/kalico-monitor storage status --format plain
+```
+
+List auto output is a table in capable terminals and legacy format when redirected; plain preserves legacy, json is structured list output and table explicitly renders a table. Detail queries, discovery and raw WebSocket watch retain JSON; test sends a synthetic notification. Read-only database inspection does not require daemon signing credentials. See [commands](COMMANDS.md).
+
+## 8. Language
+
+`kalico-monitor config --lang en` or `bash install.sh --reconfigure --lang en`. Language / 语言 changes the current session; KALICO_MONITOR_LANG=en sets the default for new commands (zh by default). Translation is presentation-only: identifiers, JSON, user values, templates, notifications, daemon logs and some backend diagnostics remain unchanged.
+
+## 9. Acceptance
+
+Validate keyboard controls, cancellation, narrow SSH terminals, language switching, redaction, save/apply distinction and actual Feishu delivery on a real deployment. Illustrations are not live verification. Update the event manager illustrations when the independent dynamic discovery PR #33 is integrated.

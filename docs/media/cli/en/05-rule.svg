@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 613" role="img" aria-label="Custom numeric event">
+<rect width="1040" height="613" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">CUSTOM EVENTS</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">1/32 rules · Moonraker numeric conditions</text>
+<text x="30" y="136" fill="#2dd4bf" xml:space="preserve">? Custom events  ↑ ↓ / Enter</text>
+<text x="30" y="160" fill="#e2e8f0" xml:space="preserve">  Add rule</text>
+<text x="30" y="184" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ chamber_high · temperature_sensor chamber.temperature</text>
+<text x="30" y="208" fill="#e2e8f0" xml:space="preserve">  Back</text>
+<text x="30" y="232" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="256" fill="#e2e8f0" xml:space="preserve">source: moonraker</text>
+<text x="30" y="280" fill="#e2e8f0" xml:space="preserve">object: temperature_sensor chamber</text>
+<text x="30" y="304" fill="#e2e8f0" xml:space="preserve">field: temperature</text>
+<text x="30" y="328" fill="#e2e8f0" xml:space="preserve">condition: gt</text>
+<text x="30" y="352" fill="#e2e8f0" xml:space="preserve">threshold: 150</text>
+<text x="30" y="376" fill="#e2e8f0" xml:space="preserve">duration: 10</text>
+<text x="30" y="400" fill="#e2e8f0" xml:space="preserve">cooldown: 60</text>
+<text x="30" y="424" fill="#e2e8f0" xml:space="preserve">severity: warning</text>
+<text x="30" y="448" fill="#e2e8f0" xml:space="preserve">mode: direct</text>
+<text x="30" y="472" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="496" fill="#2dd4bf" xml:space="preserve">? Stage this rule? Verify object and field availability on the printer.</text>
+<text x="30" y="520" fill="#e2e8f0" xml:space="preserve">  No / Back</text>
+<text x="30" y="544" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ Yes / Confirm</text>
+<path d="M20 577H1020" stroke="#334155"/><text x="30" y="598" font-size="13" fill="#94a3b8">Source-aligned illustration · sample data · not a live screenshot</text>
+</g></svg>

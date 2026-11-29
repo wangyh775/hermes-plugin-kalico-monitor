@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 421" role="img" aria-label="打印机连接与密钥">
+<rect width="1040" height="421" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">打印机连接</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">选择配置项</text>
+<text x="30" y="136" fill="#2dd4bf" xml:space="preserve">? 选择配置项  ↑ ↓ / Enter</text>
+<text x="30" y="160" fill="#e2e8f0" xml:space="preserve">  打印机名称：PEEK-01</text>
+<text x="30" y="184" fill="#e2e8f0" xml:space="preserve">  Moonraker 地址：http://192.168.1.100:7125</text>
+<text x="30" y="208" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ Moonraker API Key（可选）：********（已设置）</text>
+<text x="30" y="232" fill="#e2e8f0" xml:space="preserve">  返回配置中心</text>
+<text x="30" y="256" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="280" fill="#2dd4bf" xml:space="preserve">? Moonraker API Key（可选）：********（已设置）</text>
+<text x="30" y="304" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ 保留现有值</text>
+<text x="30" y="328" fill="#e2e8f0" xml:space="preserve">  隐藏输入新密钥</text>
+<text x="30" y="352" fill="#e2e8f0" xml:space="preserve">  清除密钥</text>
+<path d="M20 385H1020" stroke="#334155"/><text x="30" y="406" font-size="13" fill="#94a3b8">源码对应的界面示意 · 模拟数据 · 非实机截图</text>
+</g></svg>
