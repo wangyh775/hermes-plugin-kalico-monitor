@@ -141,6 +141,8 @@ def edit_status(current: str, ui: Terminal) -> str:
         selected = ui.checklist("/kalico status 显示字段",
                                 [Choice(k, f"{ui.t(v)} ({k})") for k, v in FIELD_LABELS.items()],
                                 list(parse_fields(current)))
+        if selected is None:
+            return current
         if selected:
             return ",".join(selected)
         ui.line(ui.t("至少选择一个显示字段。"), "error")
@@ -196,7 +198,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
     while True:
         extension_count = len(draft.diff()) if draft else 0
         if draft:
-            rules = draft.sections(pending)[1]
+            rules = draft.rules()
         ui.heading("KALICO MONITOR", ui.t("配置并同步 Hermes" if apply else "本地配置")
                    + f" | {pending['KALICO_PRINTER_NAME']} | "
                    + f"{len(changes_between(original, pending)) + extension_count} "
@@ -231,7 +233,10 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
         if group in {"rules", "messages"}:
             from .extension_ui import messages_menu, rules_menu
 
-            (rules_menu if group == "rules" else messages_menu)(draft, pending, ui)
+            try:
+                (rules_menu if group == "rules" else messages_menu)(draft, pending, ui)
+            except (OSError, ValueError) as exc:
+                ui.line(f"{ui.t('配置校验失败')}：{exc}", "error")
             continue
         if group == "doctor":
             import os
@@ -300,7 +305,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             if apply and group == "hermes":
                 ui.line(ui.t("Webhook 地址由 Hermes 安装配置自动生成。"), "muted")
             key = ui.choose("选择配置项",
-                            [Choice(k, f"{LABELS[k]}：{display(k, pending[k])}")
+                            [Choice(k, f"{ui.t(LABELS[k])}：{display(k, pending[k], ui)}")
                              for k in visible] + [Choice("back", "返回配置中心")])
             if key == "back":
                 break

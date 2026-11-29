@@ -45,3 +45,9 @@ The installer and `config --apply` share the application summary; PASS, WARN and
 - CLI-owned navigation/labels are localized; backend diagnostics/errors, user values, persisted event IDs, raw JSON, actual notification rendering and custom templates remain unchanged. No locale changes to daemon logs or the Hermes bot.
 
 中文：配置中心支持会话内中英文切换；环境变量可设置新命令默认语言。表格只改变终端显示，不改变事件语义、JSON 结构或消息通知语言。部分底层错误、诊断详情保留原文。
+
+## Phase G — transaction and terminal hardening
+
+Both CFG and ENV are checked for changes since opening the editor. Apply checks all transaction targets before writing; symlinks and aliased targets are refused. Single Ctrl+C during writes triggers best-effort rollback, with failures reported. This is optimistic detection, not a cross-process lock or power-loss journal. Plain checkbox cancellation does not materialize inherited settings. DB inspection reads the configured DB path without a webhook secret; `--file` selects the environment file. Templates that cannot round-trip through INI (e.g. comment-prefixed lines) are rejected. Existing ambiguous duplicate default message sections must be corrected manually.
+
+中文：编辑期间检测 ENV/CFG 外部修改；应用前检查目标路径，拒绝符号链接及别名。单次 Ctrl+C 触发尽力回滚，不等价于并发锁或断电事务。取消消息字段不会生成覆盖项。存储检查无需签名密钥。无法无损写回 INI 的模板拒绝暂存；重复默认消息节需手工修复。

@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 
 from .cli_locale import language, tr
+from .cli_output import safe_text
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class Terminal:
         return tr(message, self.lang)
 
     def line(self, message: str, style: str | None = None) -> None:
+        message = safe_text(message)
         if self.rich:
             self.console.print(message, style=style, markup=False, highlight=False)
         else:
@@ -61,9 +63,9 @@ class Terminal:
             from rich.panel import Panel
             from rich.text import Text
 
-            body = Text(title, style="bold accent")
+            body = Text(safe_text(title), style="bold accent")
             if detail:
-                body.append("\n" + detail, style="muted")
+                body.append("\n" + safe_text(detail), style="muted")
             self.console.print(Panel(body, border_style="accent", expand=False))
         else:
             self.line("\n=== " + title + " ===")
@@ -71,12 +73,12 @@ class Terminal:
                 self.line(detail)
 
     def choose(self, title: str, choices: list[Choice], default: str | None = None) -> str:
-        title = self.t(title)
+        title = safe_text(self.t(title))
         choices = [Choice(c.key, self.t(c.label) if not c.key.startswith(("event:", "rule:"))
                           else c.label) for c in choices]
         if self.rich:
             result = self.questionary.select(
-                title, choices=[self.questionary.Choice(c.label, value=c.key) for c in choices],
+                title, choices=[self.questionary.Choice(safe_text(c.label), value=c.key) for c in choices],
                 default=default, style=self.style, instruction="↑ ↓ / Enter",
             ).unsafe_ask()
             if result is None:
@@ -109,12 +111,12 @@ class Terminal:
         return self.choose(title, [Choice("n", "否 / 返回"), Choice("y", "是 / 确认")],
                            default="n") == "y"
 
-    def checklist(self, title: str, choices: list[Choice], current: list[str]) -> list[str]:
+    def checklist(self, title: str, choices: list[Choice], current: list[str]) -> list[str] | None:
         title = self.t(title)
         choices = [Choice(c.key, self.t(c.label)) for c in choices]
         if self.rich:
             selected = self.questionary.checkbox(
-                title, choices=[self.questionary.Choice(c.label, value=c.key,
+                title, choices=[self.questionary.Choice(safe_text(c.label), value=c.key,
                                                         checked=c.key in current)
                                 for c in choices],
                 style=self.style, instruction=self.t("Space 切换 / Enter 确认"),
@@ -128,7 +130,7 @@ class Terminal:
                      for c in choices]
             key = self.choose(title, items + [Choice("save", "确认选择"), Choice("back", "取消")])
             if key == "back":
-                return current
+                return None
             if key == "save":
                 return selected
             if key in selected:

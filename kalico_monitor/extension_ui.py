@@ -5,6 +5,7 @@ import copy
 from pathlib import Path
 
 from .cli_locale import event_description
+from .config_transaction import assert_current, check_paths, snapshot
 from .custom_config import (
     COMPARATORS,
     MESSAGE_FIELDS,
@@ -22,13 +23,14 @@ from .terminal_ui import Choice, Terminal
 
 
 class ExtensionDraft:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, env_path: Path | None = None):
         self.path = path
-        if path.is_symlink():
-            raise ValueError("拒绝读取符号链接配置")
-        self.original_bytes = path.read_bytes() if path.exists() else None
+        targets = [path] + ([env_path] if env_path is not None else [])
+        check_paths(targets)
+        self.snapshots = {p: snapshot(p) for p in targets}
         self.parser = _parser(path)
         self.original = extension_text(self.parser)
+        self.assert_unchanged()
 
     @property
     def text(self):
@@ -36,14 +38,18 @@ class ExtensionDraft:
 
     @property
     def changed(self):
-        return self.text != self.original
+        return bool(self.diff())
 
     def assert_unchanged(self):
-        if self.path.is_symlink():
-            raise ValueError("拒绝覆盖符号链接配置")
-        current = self.path.read_bytes() if self.path.exists() else None
-        if current != self.original_bytes:
-            raise ValueError("monitor.cfg 在编辑期间已被修改，请退出并重新打开配置中心")
+        assert_current(self.snapshots)
+
+    def rules(self):
+        # Navigation must allow legacy ENV route cleanup before full validation.
+        from .custom_config import load_sections
+
+        candidate = copy.deepcopy(self.parser)
+        candidate.remove_section("events")
+        return load_sections(self.path, candidate)[1]
 
     def sections(self, values, parser=None):
         candidate = self.parser if parser is None else parser
@@ -53,6 +59,14 @@ class ExtensionDraft:
         candidate = copy.deepcopy(self.parser)
         edit(candidate)
         self.sections(values, candidate)
+        # ConfigParser treats comment-prefixed lines as comments even when indented.
+        # Reject lossy multiline values rather than silently changing a template.
+        roundtrip = _parser_from_text(extension_text(candidate))
+        from .custom_config import BASE_SECTIONS
+        expected = {name: dict(candidate.items(name)) for name in candidate.sections()
+                    if name not in BASE_SECTIONS}
+        if expected != {name: dict(roundtrip.items(name)) for name in roundtrip.sections()}:
+            raise ValueError("Template cannot round-trip through monitor.cfg (check comment lines)")
         self.parser = candidate
 
     def diff(self):
@@ -75,8 +89,11 @@ def _parser_from_text(text):
 
 
 def replace_section(parser, section, options):
-    parser.remove_section(section)
-    parser.add_section(section)
+    if not parser.has_section(section):
+        parser.add_section(section)
+    else:
+        for key in list(parser[section]):
+            parser.remove_option(section, key)
     for key, value in options.items():
         parser.set(section, key, value)
 
@@ -199,6 +216,8 @@ def edit_message(draft, values, kind, ui):
                                         [Choice(k, f"{k.replace('_', ' ').title() if ui.lang == 'en' else LABELS.get(k, k)} ({k})")
                                          for k in sorted(MESSAGE_FIELDS)],
                                         list(fields.get(kind, fields["default"])))
+                if selected is None:
+                    continue
                 value = ",".join(parse_field_list(",".join(selected)))
                 if ui.confirm("暂存字段配置？"):
                     draft.update(values, lambda p, value=value: replace(p, {"fields": value}))

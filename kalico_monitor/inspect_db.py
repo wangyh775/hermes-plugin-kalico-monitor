@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 
 from .cli_output import add_options, records
-from .config import Settings
+from .setup import default_path, read_env, validate_field
 
 
 def inspect(path, group, action, event_id=None):
@@ -30,15 +31,21 @@ def main(args):
     parser.add_argument("group", choices=("dead-letters", "incidents", "storage"))
     parser.add_argument("action", choices=("list", "show", "status"))
     parser.add_argument("event_id", nargs="?")
+    parser.add_argument("--file", type=type(default_path()), default=default_path(),
+                        help="Monitor environment file (database location)")
     add_options(parser)
     parsed = parser.parse_args(args)
     if parsed.action not in {"dead-letters": ("list", "show"), "incidents": ("list",), "storage": ("status",)}[parsed.group]:
         parser.error("unsupported action")
-    settings = Settings.load()
     try:
-        rows = inspect(settings.sqlite_path, parsed.group, parsed.action, parsed.event_id)
+        from pathlib import Path
+
+        values = read_env(parsed.file.expanduser())
+        path = Path(validate_field("KALICO_MONITOR_DB", os.getenv("KALICO_MONITOR_DB",
+                                                                values["KALICO_MONITOR_DB"])))
+        rows = inspect(path, parsed.group, parsed.action, parsed.event_id)
         # Full dead-letter payloads remain JSON by default; table is opt-in.
         fmt = "json" if parsed.action == "show" and parsed.format == "auto" else parsed.format
         records(rows, fmt, title=parsed.group.upper(), ascii_only=True, lang=parsed.lang)
-    except (sqlite3.Error, ValueError) as exc:
+    except (OSError, sqlite3.Error, ValueError) as exc:
         parser.error(str(exc))

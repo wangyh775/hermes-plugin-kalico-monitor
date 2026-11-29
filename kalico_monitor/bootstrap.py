@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
+from .config_transaction import assert_current, check_paths, restore_touched, snapshot
 from .handlers import sync_routes
 from .notifier import make_request
 from .policy import parse_modes
@@ -203,23 +204,6 @@ def atomic_write_yaml(path: Path, data: dict) -> None:
             os.unlink(name)
 
 
-def restore(path: Path, original: bytes | None) -> None:
-    if original is None:
-        path.unlink(missing_ok=True)
-        return
-    fd, name = tempfile.mkstemp(prefix=".kalico-restore-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            os.fchmod(stream.fileno(), 0o600)
-            stream.write(original)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
-
-
 def service_text(root: Path, env_file: Path) -> str:
     return (f"[Unit]\nDescription=Kalico Monitor\nWants=network-online.target\n"
             f"After=network-online.target\n\n[Service]\nType=simple\n"
@@ -334,7 +318,7 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
               overrides: dict[str, str] | None = None,
               install_plugin: bool = True, enable_plugin: bool = False,
               verification_warnings: list[str] | None = None,
-              extensions: str | None = None) -> list[Path]:
+              extensions: str | None = None, expected=None) -> list[Path]:
     if platform.system() != "Linux":
         raise RuntimeError("One-click systemd installer currently supports Linux only")
     if mode not in MODES:
@@ -343,7 +327,15 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
         raise RuntimeError("Hermes CLI is not in PATH. Install and configure Hermes first.")
     if not shutil.which("systemctl") and manage_service:
         raise RuntimeError("systemd user instance is required")
-    # Validate before any filesystem modification.
+    # Validate distinct paths and snapshot before reading any configuration.
+    from .monitor_cfg import cfg_path, save_cfg, validated_content
+    monitor_cfg = cfg_path(env_path)
+    unit = Path.home() / ".config/systemd/user/kalico-monitor.service"
+    all_targets = [env_path, monitor_cfg, config_path] + ([unit] if manage_service else [])
+    check_paths(all_targets)
+    originals = {p: snapshot(p) for p in all_targets}
+    if expected is not None:
+        assert_current(expected)
     previous = read_env(env_path)
     previous["KALICO_PRINTER_NAME"] = printer
     previous["MOONRAKER_URL"] = moonraker_url
@@ -387,8 +379,6 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
                     route.pop("deliver_extra", None)
         extra = route.get("deliver_extra") or {}
         previous[key] = str(extra.get("chat_id", ""))
-    from .monitor_cfg import cfg_path, save_cfg, validated_content
-    monitor_cfg = cfg_path(env_path)
     # Webhook URLs are derived below, so validate the extension candidate separately.
     _, (_, rules, handlers, _, _) = validated_content(monitor_cfg, previous, extensions)
     sync_routes(config["platforms"]["webhook"]["extra"]["routes"], handlers, raw)
@@ -406,7 +396,6 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
     validate_all(previous)
     if test_connections:
         check_moonraker(moonraker_url, previous.get("MOONRAKER_API_KEY", ""))
-    unit = Path.home() / ".config/systemd/user/kalico-monitor.service"
     if any(" " in str(p) or "\n" in str(p) for p in (root, env_path, unit)):
         raise ValueError("systemd paths must not contain whitespace")
     target_unit = service_text(root, env_path) if manage_service else ""
@@ -415,10 +404,6 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
     )
     targets = ([config_path] if hermes_changed else []) + [env_path, monitor_cfg] + (
         [unit] if unit_changed else [])
-    for target in targets:
-        if target.is_symlink():
-            raise ValueError(f"Refusing to update symbolic link: {target}")
-    originals = {p: p.read_bytes() if p.exists() else None for p in targets}
     backups: list[Path] = []
     touched: list[Path] = []
     gateway_restarted = False
@@ -433,6 +418,9 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             ["systemctl", "--user", "is-active", "--quiet", "kalico-monitor"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             check=False).returncode == 0)
+    assert_current(originals)
+    if expected is not None:
+        assert_current(expected)
     try:
         for path in targets:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -440,8 +428,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             if snap:
                 backups.append(snap)
         if hermes_changed:
-            atomic_write_yaml(config_path, config)
             touched.append(config_path)
+            atomic_write_yaml(config_path, config)
         touched.append(env_path)
         save_env(env_path, previous)
         touched.append(monitor_cfg)
@@ -450,11 +438,14 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
         else:
             save_cfg(monitor_cfg, previous, extensions=extensions)
         if unit_changed:
+            touched.append(unit)
             fd, temp = tempfile.mkstemp(prefix=".kalico-service-", dir=unit.parent)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 stream.write(target_unit)
             os.replace(temp, unit)
-            touched.append(unit)
+        if install_plugin or enable_plugin:
+            if config_path not in touched:
+                touched.append(config_path)
         if install_plugin:
             # Preserve Hermes's security scan and interactive consent prompts;
             # NEVER automatically bypass a CAUTION / BLOCKED verdict.
@@ -488,9 +479,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             else:
                 for warning in warnings:
                     print(f"警告：{warning}。保留已安装的 Kalico Monitor 服务和配置。")
-    except Exception:
-        for path in reversed(touched):
-            restore(path, originals[path])
+    except (Exception, KeyboardInterrupt) as exc:
+        failures = restore_touched(touched, originals)
         if manage_service and (unit in touched or env_path in touched):
             # Restore unit files in systemd before any stop/disable action.
             # This also avoids the "unit changed on disk" warning in rollback.
@@ -509,6 +499,9 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
                 restart_gateway()
             except (subprocess.SubprocessError, OSError) as rollback_error:
                 print(f"警告：Hermes 恢复重启失败：{type(rollback_error).__name__}")
+        if failures:
+            raise RuntimeError("Configuration rollback incomplete: " +
+                               ", ".join(str(p) for p in failures)) from exc
         # The Hermes plugin installation and a sent notification remain external
         # side-effects and cannot be undone by restoring configuration files.
         raise
@@ -550,17 +543,18 @@ def main(argv: list[str] | None = None) -> None:
     root = Path(__file__).resolve().parents[1]
     hermes_home = args.hermes_home.expanduser().resolve()
     config_path = hermes_home / "config.yaml"
-    env_path = args.env_file.expanduser().resolve()
+    env_path = args.env_file.expanduser().absolute()
     overrides = None
     draft = None
     if args.reconfigure:
         if not env_path.is_file():
             parser.error("尚未找到安装配置，请先运行 bash install.sh")
-        current = read_env(env_path)
         from .extension_ui import ExtensionDraft
         from .monitor_cfg import cfg_path
 
-        draft = ExtensionDraft(cfg_path(env_path))
+        draft = ExtensionDraft(cfg_path(env_path), env_path=env_path)
+        current = read_env(env_path)
+        draft.assert_unchanged()
         overrides = reconfigure_menu(current, draft=draft, path=env_path, hermes_home=hermes_home)
         if overrides is None:
             print("已取消；未修改配置和插件。")
@@ -611,7 +605,10 @@ def main(argv: list[str] | None = None) -> None:
                             overrides=overrides, install_plugin=install_plugin,
                             enable_plugin=enable_plugin,
                             verification_warnings=verification_warnings,
-                            extensions=draft.text if draft and draft.changed else None)
+                            extensions=draft.text if draft and draft.changed else None,
+                            expected=draft.snapshots if draft else None)
+    except KeyboardInterrupt:
+        parser.exit(130, "Apply interrupted; rollback attempted. Check diagnostics.\n")
     except Exception as exc:
         parser.exit(1, f"安装或验证失败：{exc}\n配置已尽可能恢复；检查 Hermes 和 systemd 状态。\n")
     from .terminal_ui import show_apply_result
