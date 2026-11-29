@@ -34,7 +34,7 @@ SEVERITIES = {
     "klippy_disconnected": "critical", "moonraker_unreachable": "critical",
     "stalled": "warning", "filament_jam_detected": "warning",
     "filament_runout_detected": "warning", "filament_jam_confirmed": "critical",
-    "filament_recovery_failed": "warning", "monitor_degraded": "warning",
+    "filament_recovery_failed": "warning", "filament_sensor_fault": "critical", "monitor_degraded": "warning",
     "notify_cpu_throttled": "warning", "event_gap_detected": "warning",
 }
 
@@ -70,6 +70,7 @@ BUILTINS = {
         "filament_diagnosis_result": "二次诊断", "filament_jam_confirmed": "确认堵头",
         "filament_z_adjusted": "首层 Z 补偿", "filament_recovery_started": "恢复开始",
         "filament_recovery_verified": "恢复验证通过", "filament_recovery_failed": "恢复失败",
+        "filament_sensor_fault": "称重传感器或受力基准异常",
     }, "klipper_extension", "filament_force", "filament_force"),
 }
 

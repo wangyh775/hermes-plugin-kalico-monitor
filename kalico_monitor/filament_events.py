@@ -18,7 +18,7 @@ EVENTS = {
 
 
 def valid_event(event: Any) -> bool:
-    if not isinstance(event, dict) or event.get("schema") != 1:
+    if not isinstance(event, dict) or type(event.get("schema")) is not int or event["schema"] != 1:
         return False
     boot, seq = event.get("boot_id"), event.get("seq")
     if (not isinstance(boot, str) or len(boot) != 32
@@ -29,7 +29,7 @@ def valid_event(event: Any) -> bool:
         or event["kind"] not in EVENTS):
         return False
     window = event.get("window")
-    if event["kind"] in ("jam_detected", "runout_detected") and not isinstance(window, dict):
+    if event["kind"] in ("jam_detected", "runout_detected", "sensor_fault") and not isinstance(window, dict):
         return False
     if window is not None:
         if not isinstance(window, dict):
@@ -55,6 +55,8 @@ def detail(event: dict) -> str:
         ("diagnostic_speed_mm_s", "诊断 E 速度", " mm/s"),
         ("result", "诊断结果", ""), ("reason", "失败原因", ""),
         ("step_mm", "单次 Z 补偿", " mm"), ("total_mm", "累计 Z 补偿", " mm"),
+        ("sensor", "传感器", ""), ("sensor_last_sample_age_s", "采样数据年龄", " s"),
+        ("previous_state", "前一恢复状态", ""),
     ):
         value = event.get(key)
         if isinstance(value, str) or finite(value) is not None:

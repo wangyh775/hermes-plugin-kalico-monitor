@@ -52,3 +52,37 @@ def test_malformed_events_and_subscription(tmp_path):
     assert subscribe_request(True)["params"]["objects"]["filament_force"] == ["events"]
     assert "filament_force" not in subscribe_request(False)["params"]["objects"]
     assert "nozzle_force_monitor" not in subscribe_request(True)["params"]["objects"]
+
+
+def test_sensor_fault_and_strict_schema(tmp_path):
+    store = Outbox(tmp_path / "alerts.db", "printer")
+    try:
+        source = event()
+        source["kind"] = "sensor_fault"
+        source["sensor"] = "load_cell_probe"
+        bad = {**event(2), "schema": True}
+        tracker = FilamentEventTracker(store)
+        assert tracker.observe({"filament_force": {"events": [source, bad]}}, {}) == 1
+        row = store.pending()[0]
+        assert row["kind"] == "filament_sensor_fault"
+        assert row["severity"] == "critical"
+        assert json.loads(row["payload"]) == source
+    finally:
+        store.close()
+
+
+def test_source_incident_preserves_payload_and_delivery_order(tmp_path):
+    store = Outbox(tmp_path / "alerts.db", "printer")
+    try:
+        first = {**event(), "incident_id": None}
+        second = {**event(2), "kind": "jam_confirmed", "incident_id": first["event_id"]}
+        assert FilamentEventTracker(store).observe({"filament_force": {"events": [first, second]}}, {}) == 2
+        for row in store.unrouted():
+            store.ensure_routes(row["id"], ("direct", "agent"))
+        rows = store.pending_routes(route="direct")
+        assert [row["kind"] for row in rows] == ["filament_jam_detected"]
+        store.route_delivered(rows[0]["id"], "direct")
+        assert json.loads(store.pending_routes(route="direct")[0]["payload"]) == second
+        assert [row["kind"] for row in store.pending_routes(route="agent")] == ["filament_jam_detected"]
+    finally:
+        store.close()
