@@ -7,11 +7,25 @@
 **Status:** Experimental. The plugin manifest currently says v0.3.0 while Python packaging still says 0.2.0; no real printer-to-Hermes-to-Feishu end-to-end validation has been completed. This is not a safety system.
 
 
+
+## Interactive configuration center
+
+![Configuration center (source-aligned illustration)](docs/media/cli/en/01-config-center.svg)
+
+One staged editor for printer connection, Hermes destinations, event policy, custom rules, Direct messages and status fields. Keyboard navigation, masked diff review, bilingual labels and Doctor diagnostics.
+
+```bash
+.venv/bin/kalico-monitor config
+bash install.sh --reconfigure
+```
+
+Local config saves files only; application and service restart require confirmation. Installer mode synchronizes Hermes. See the [illustrated user guide](docs/CLI_UX.md) and [command reference](docs/COMMANDS.md). Illustration, not a live screenshot.
+
 ## Monitor CFG and event management
 
-PR #19 introduced a standalone `monitor.cfg` alongside `monitor.env`. It is not Klipper's printer.cfg. Explicit CFG business settings override legacy ENV values; the installer still mirrors some fields for compatibility. API keys and webhook secrets remain in ENV. See the [CFG reference and example](docs/CONFIGURATION.zh-CN.md#pr-19cfg-配置与事件管理开发预览).
+PR #19 introduced a standalone `monitor.cfg` alongside `monitor.env`. It is not Klipper's printer.cfg. Explicit CFG business settings override legacy ENV values; the installer still mirrors some fields for compatibility. API keys and webhook secrets remain in ENV. See the [CFG reference and example](docs/CONFIGURATION.md).
 
-The installer adds menu 14 (per-event routing), 15 (direct Feishu chat ID), and 16 (Agent Feishu chat ID). Routes support off/direct/agent/both. After applying PR #20 and restarting the Monitor, pending routes disallowed by the current event policy are suppressed instead of retried; already delivered routes stay in the history. Inbound chat authorization is separate from outbound targets. Use `-` in menu 15/16 to clear a Feishu target and inherit Hermes's default chat.
+The shared configuration center provides Events & routing and Hermes & destinations. Routes support off/direct/agent/both. After applying a new policy and restarting Monitor, pending routes no longer allowed are suppressed rather than retried; delivered history remains. Inbound authorization is separate from outbound targets. Use `-` in the relevant destination field to inherit the Hermes default chat.
 
 ```bash
 .venv/bin/kalico-monitor config --check
@@ -52,7 +66,7 @@ The printer and AI host may be separate machines on a mutually reachable LAN; th
 - Per-event `direct`, `agent`, or `both` delivery via `KALICO_EVENT_MODES`, with an optional second Hermes Agent webhook. Durable independent retry records in SQLite and route-specific idempotency IDs; the default remains `direct`.
 - Interactive `kalico-monitor config` wizard, including optional event policies in menu `8`, masked secrets, and read-only connectivity check.
 
-**Not implemented:** Generic conditional per-event YAML rules, multi-printer aggregation, remote printer control, and individual alerts for successful first-layer Z adjustments. The latest Kalico PR #13 supports first-layer Z adjustment, but this bridge currently alerts primarily when its `trigger_count` changes on a pause request.
+**Boundaries:** Numeric custom rules use CFG, not arbitrary YAML or expressions. No multi-printer aggregation or remote printer control. The independent filament_force journal includes first-layer Z adjustment events when emitted by the producer; old raw force monitoring is not used.
 
 ## Linux one-click installer
 
@@ -64,7 +78,7 @@ bash install.sh
 
 The Linux setup also verifies and enables **login-free boot for Kalico Monitor** using a systemd user unit and logind Linger (may request sudo authorization). This does not change Hermes startup. To check or retry independently, run `bash install.sh --check-autostart` or `bash install.sh --enable-autostart`.
 
-It prompts for the Moonraker URL, safely merges Hermes webhook routes without replacing existing Feishu/model settings, installs the Hermes plugin, manages the Monitor systemd user service, creates timestamped backups, and verifies the HTTP endpoints plus a harmless signed Feishu test notification. Default printer is `PEEK-01` and critical events use `both`. Full prerequisites, safeguards and limits: [Linux one-click guide](docs/ONE_CLICK_INSTALL.zh-CN.md). The feature is under review in PR #9 until merged.
+It prompts for the Moonraker URL, safely merges Hermes webhook routes without replacing existing Feishu/model settings, installs the Hermes plugin, manages the Monitor systemd user service, creates timestamped backups, and verifies the HTTP endpoints plus a harmless signed Feishu test notification. Default printer is `PEEK-01` and critical events use `both`. Full prerequisites, safeguards and limits: [Linux one-click guide](docs/ONE_CLICK_INSTALL.zh-CN.md).
 
 ## Reconfigure an existing installation
 

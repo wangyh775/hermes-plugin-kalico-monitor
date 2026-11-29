@@ -25,7 +25,7 @@ def test_atomic_save_preserves_comments_and_unknown_keys(tmp_path):
 def test_secret_not_echoed_and_cancel_no_write(tmp_path):
     path = tmp_path / "monitor.env"
     outputs = []
-    answers = iter(["5", "0"])
+    answers = iter(["show", "back"])
     assert wizard(path, ask=lambda _="": next(answers), out=outputs.append) is False
     assert not path.exists()
     assert all("a" * 64 not in line for line in outputs)
@@ -35,7 +35,7 @@ def test_secret_not_echoed_and_cancel_no_write(tmp_path):
 def test_wizard_save_generated_secret(tmp_path):
     path = tmp_path / "monitor.env"
     outputs = []
-    answers = iter(["2", "", "2", "7", "y"])
+    answers = iter(["hermes", "HERMES_WEBHOOK_SECRET", "generate", "back", "save", "y"])
     assert wizard(path, ask=lambda _="": next(answers), out=outputs.append)
     assert len(read_env(path)["HERMES_WEBHOOK_SECRET"]) == 64
     assert stat.S_IMODE(path.stat().st_mode) == 0o600

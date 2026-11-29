@@ -1,5 +1,10 @@
 # 配置参考
 
+> 新版交互配置中心见[图文操作手册](CLI_UX.zh-CN.md)，支持事件路由、规则及 Direct 模板的暂存编辑。旧喷嘴力开关仅保留 CFG 兼容，不在菜单中展示。
+
+![配置中心](media/cli/zh-CN/01-config-center.svg)
+
+
 以下参数以当前 `kalico_monitor/config.py`、`quick.py` 和 `deploy/kalico-monitor.env.example` 为准。配置主要通过 `~/.config/kalico-monitor/monitor.env` 注入 systemd 服务；修改后重启生效。**目前没有通用的 `events.yaml` 规则引擎，也不支持在飞书中动态调整任意事件阈值。**
 
 
@@ -46,7 +51,7 @@ moonraker_recovered: direct
 filament_jam_confirmed: both
 ```
 
-事件策略：`off` 禁止新通知；`direct` 零 LLM 直推；`agent` 模型分析；`both` 两路独立投递。PR #20 起，Monitor 重启加载新策略时，还会撤销旧队列中不再允许的待发送路由；已经实际投递的路由保留历史记录。`off` 会在数据库和 `/kalico alerts` 中标为“已过滤”，不会虚计“已投递”。关闭通知不关闭打印状态跟踪。定时报告、停滞及喷嘴力监控仍需各自启用。喷嘴力事件依赖兼容的状态对象，任意自定义 Kalico 内部事件尚不能自动接入。
+事件策略：`off` 禁止新通知；`direct` 零 LLM 直推；`agent` 模型分析；`both` 两路独立投递。PR #20 起，Monitor 重启加载新策略时，还会撤销旧队列中不再允许的待发送路由；已经实际投递的路由保留历史记录。`off` 会在数据库和 `/kalico alerts` 中标为“已过滤”，不会虚计“已投递”。关闭通知不关闭打印状态跟踪。定时报告、停滞及喷嘴力监控仍需各自启用。喷嘴力事件依赖兼容的状态对象，任意未对外暴露的 Kalico 内部事件无法接入；动态发现功能见独立 PR #33，尚未整合。
 
 ```bash
 .venv/bin/kalico-monitor config --show
@@ -61,7 +66,7 @@ filament_jam_confirmed: both
 - `config --apply` 请求确认后同步 Hermes 路由并重启服务；普通 config 向导只保存本地文件。
 - `events` 列出注册事件及策略；`events --watch` 观察原始 Moonraker WebSocket 消息；`discover` 查询状态对象，不是 Kalico 内部事件注册表。
 - `test paused` 按策略实际发送标记为模拟的通知，可能调用 LLM；不修改打印机或生产队列。Agent accepted 仅表示受理。
-- `bash install.sh --reconfigure`：14 逐事件策略，15 直推会话 ID，16 分析会话 ID，11 确认保存。菜单 15/16 输入 `-` 清除显式 chat_id，恢复继承 Hermes 默认群；其余填写 `oc_...` 会同步到对应 Webhook 路由。`KALICO_ALLOWED_CHAT_IDS` 仅限制入站查询权限。
+- `bash install.sh --reconfigure`：进入统一配置中心，选择「事件管理与路由」或「Hermes 与通知目标」；输入 `-` 清除显式 chat_id，恢复继承 Hermes 默认群。`KALICO_ALLOWED_CHAT_IDS` 仅限制入站查询权限。详见 [CLI 配置中心](CLI_UX.zh-CN.md)。
 - PR #20 提供回滚、旧版 SQLite 和禁用重试回归测试；仍需人工验证插件更新及真实飞书送达。手工编辑 CFG 后使用 apply 以同步 Hermes 路由，不能只重启服务来同步飞书目标。生成的 CFG 默认仅写 `default: direct`，未单独指定的事件继承默认策略。
 
 
@@ -75,7 +80,7 @@ filament_jam_confirmed: both
 .venv/bin/kalico-monitor config --file /absolute/path/monitor.env
 ~~~
 
-交互菜单包含打印机、Webhook、数据库与权限、监控通知以及 **[8] LLM 分析与事件策略**。按回车保留原值；交互菜单按功能分组，按回车保留原值，敏感字段使用隐藏输入；Webhook Secret 可以自动生成 64 位十六进制随机密钥。保存前进行 URL、路径、时间范围等校验，原子写回 `monitor.env` 并设置权限 `0600`；保留文件中的注释和非向导管理的其他变量。修改前可通过菜单取消，不会写入。当前向导只负责本地配置，**不会自动修改 Hermes 的 Webhook 路由 Secret、飞书目标聊天 ID，也不会自动重启 systemd 服务**。
+交互配置中心按功能分类，支持方向键、Enter 选择、Space 勾选字段，文本输入回车保留原值，密钥隐藏且可自动生成。保存前显示脱敏差异并校验，保留现有原子写入与回滚行为。本地向导不会同步 Hermes 或重启服务；使用 `config --apply` 单独确认应用。详见 [CLI UX](CLI_UX.zh-CN.md)。
 
 该命令要求在已经安装本项目的 Python 虚拟环境中运行。监控服务原有无参数启动方式保持不变。
 
@@ -116,7 +121,7 @@ cd ~/hermes-plugin-kalico-monitor
 bash install.sh --reconfigure
 ```
 
-在菜单中选择 **[12] /kalico status 选择显示字段**，输入对应编号勾选/取消，输入 **s** 保存当前选择；**[13] 腔体温度对象**允许指定传感器名称，输入 `-` 恢复自动发现。最终通过 **[11] 确认并保存** 才写入配置。中途选择取消不会更改现有配置，Hermes 已安装插件应更新到包含此功能的版本。
+选择「状态显示字段」进入字段复选框，Space 切换、Enter 确认；腔体温度对象输入 `-` 恢复自动发现。返回配置中心并选择「预览并确认配置」；取消不写入文件。
 
 快捷命令从共享 `monitor.env` 动态读取显示设置；如 Hermes 和 Monitor 分属不同用户/主机，需要单独保证文件可读性与路径同步。修改的只是命令显示设置，定时报告、事件路由与 Monitor 告警逻辑不受影响。
 

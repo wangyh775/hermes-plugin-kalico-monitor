@@ -23,3 +23,10 @@ template: "{printer}: {kind} - {force_g} gf"
 ```
 
 Use a literal template without the surrounding quotes if the desired output should omit them. Confirm the Agent endpoint and chat targets before enabling both. See [custom rules and fields](EVENT_ROUTER.zh-CN.md), [Chinese route reference](EVENT_ROUTING.zh-CN.md) and [reliability](EVENT_RELIABILITY.md).
+
+
+## Interactive routing
+
+![Route selection](media/cli/en/04-route.svg)
+
+Events & routing supports search, inheritance and explicit route overrides. Direct message editor supports fields, templates, reset and simulated preview. Confirming event changes stages them; save from the main menu. See the [illustrated guide](CLI_UX.md).

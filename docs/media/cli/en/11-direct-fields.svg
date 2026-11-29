@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 590" role="img" aria-label="Direct message field selection">
+<rect width="1040" height="590" rx="12" fill="#10151e"/><path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/><text x="520" y="24" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="15">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16"><rect x="20" y="50" width="1000" height="45" rx="6" stroke="#2dd4bf" fill="none"/><text x="32" y="78" fill="#2dd4bf" font-size="18" font-weight="bold">filament_jam_confirmed</text>
+<text x="30" y="120" fill="#2dd4bf" xml:space="preserve">? Direct fields (replaces template)  Space toggle / Enter confirm</text>
+<text x="30" y="144" fill="#e2e8f0" xml:space="preserve">  ○ Alert Id (alert_id)</text>
+<text x="30" y="168" fill="#e2e8f0" xml:space="preserve">  ○ Bed (bed)</text>
+<text x="30" y="192" fill="#e2e8f0" xml:space="preserve">  ○ Chamber (chamber)</text>
+<text x="30" y="216" fill="#e2e8f0" xml:space="preserve">  ● Detail (detail)</text>
+<text x="30" y="240" fill="#e2e8f0" xml:space="preserve">  ○ E Speed Mm S (e_speed_mm_s)</text>
+<text x="30" y="264" fill="#e2e8f0" xml:space="preserve">  ○ Elapsed (elapsed)</text>
+<text x="30" y="288" fill="#e2e8f0" xml:space="preserve">  ○ Filename (filename)</text>
+<text x="30" y="312" fill="#2dd4bf" xml:space="preserve">❯ ● Force G (force_g)</text>
+<text x="30" y="336" fill="#e2e8f0" xml:space="preserve">  … additional fields available by scrolling …</text>
+<text x="30" y="360" fill="#e2e8f0" xml:space="preserve">  ● Kind (kind)</text>
+<text x="30" y="384" fill="#e2e8f0" xml:space="preserve">  ● Printer (printer)</text>
+<text x="30" y="408" fill="#e2e8f0" xml:space="preserve">  ● Severity (severity)</text>
+<text x="30" y="432" fill="#e2e8f0" xml:space="preserve">  ● Window Summary (window_summary)</text>
+<text x="30" y="456" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="480" fill="#2dd4bf" xml:space="preserve">? Stage field configuration?</text>
+<text x="30" y="504" fill="#e2e8f0" xml:space="preserve">  No / Back</text>
+<text x="30" y="528" fill="#2dd4bf" xml:space="preserve">❯ Yes / Confirm</text>
+<path d="M20 552H1020" stroke="#334155"/><text x="30" y="573" fill="#94a3b8" font-size="13">Source-aligned illustration (field list excerpt) · not a live screenshot</text></g></svg>

@@ -10,8 +10,8 @@ import re
 import tempfile
 from pathlib import Path
 
-from .event_registry import BUILTINS, NATIVE
-from .policy import EVENT_MODES, mode_for, parse_modes
+from .event_registry import BUILTINS
+from .policy import EVENT_MODES, parse_modes
 
 MONITOR_OPTIONS = {
     "progress_report_minutes": "KALICO_PROGRESS_REPORT_MINUTES",
@@ -109,14 +109,30 @@ def render_cfg(values: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def save_cfg(path: Path, values: dict[str, str]) -> None:
-    """Atomic 0600 replacement, failing closed on symlinks or invalid values."""
-    from .custom_config import load_extensions, preserved_extension_text
-    from .policy import validate_modes
+def validated_content(path: Path, values: dict[str, str], extensions: str | None = None):
+    """Validate exactly the complete candidate that will be written."""
+    import configparser
 
-    _, rules = load_extensions(path)
-    validate_modes(parse_modes(values.get("KALICO_EVENT_MODES", "")), rules)
-    content = render_cfg(values) + preserved_extension_text(path)
+    from .custom_config import load_sections, preserved_extension_text
+
+    if extensions is None:
+        extensions = preserved_extension_text(path)
+    content = render_cfg(values) + extensions
+    parser = configparser.ConfigParser(
+        interpolation=None, strict=True, delimiters=(":", "="))
+    parser.optionxform = str
+    try:
+        parser.read_string(content)
+    except configparser.Error as exc:
+        raise ValueError("Monitor CFG candidate is invalid") from exc
+    if parser.defaults():
+        raise ValueError("monitor.cfg 不支持 [DEFAULT] 节")
+    return content, load_sections(path, parser)
+
+
+def save_cfg(path: Path, values: dict[str, str], *, extensions: str | None = None) -> None:
+    """Atomic 0600 replacement, failing closed on symlinks or invalid values."""
+    content, _ = validated_content(path, values, extensions)
     if path.is_symlink():
         raise ValueError(f"拒绝覆盖符号链接形式的 Monitor CFG：{path}")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -132,48 +148,3 @@ def save_cfg(path: Path, values: dict[str, str]) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-
-
-def edit_events(current: str, ask=input, out=print) -> str:
-    """Interactive per-event mode editor; no file modifications until confirmed."""
-    policies = parse_modes(current)
-    original = current
-    events = list(LIFECYCLE_EVENTS) + [name for name, item in NATIVE.items() if item.forwardable]
-    for name in policies:
-        if name not in events and name != "default":
-            events.append(name)
-    while True:
-        out("\n事件路由 (off=关闭 / direct=直推飞书 / agent=模型分析 / both=两路)")
-        out(f"[d] 默认策略: {policies['default']}")
-        for i, name in enumerate(events, 1):
-            out(f"[{i}] {name}: {mode_for(name, policies)}")
-        out("[a] 添加自定义事件  [s] 保存  [0] 取消")
-        choice = ask("请选择事件：").strip().lower()
-        if choice == "0":
-            return original
-        if choice == "s":
-            names = ["default"] + [name for name in events if name in policies]
-            result = ",".join(f"{name}={policies[name]}" for name in names)
-            parse_modes(result)
-            return result
-        if choice == "a":
-            name = ask("事件名称：").strip()
-            if not _VALID_KIND.fullmatch(name) or name == "default":
-                out("事件名称只能包含字母、数字和下划线")
-                continue
-            if name not in events:
-                events.append(name)
-        elif choice == "d":
-            name = "default"
-        elif choice.isdecimal() and 1 <= int(choice) <= len(events):
-            name = events[int(choice) - 1]
-        else:
-            out("无效选项。")
-            continue
-        mode = ask(f"{name} 处理方式 [off/direct/agent/both]（回车保留）：").strip().lower()
-        if not mode:
-            continue
-        if mode not in EVENT_MODES:
-            out("仅支持 off、direct、agent、both")
-            continue
-        policies[name] = mode

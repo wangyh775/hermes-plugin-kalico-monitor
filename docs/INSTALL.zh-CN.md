@@ -166,3 +166,17 @@ systemctl --user restart kalico-monitor
 交互向导只写 Monitor 本地环境文件，不会自动修改 `~/.hermes/config.yaml`、Secret 或飞书投递目标。需要手工合并 [Hermes Webhook 双路示例](hermes-webhook.example.yaml)，确认两个路由共享同一个 Secret，之后按部署方式重启 Hermes Gateway。开启 `both` 前先确认普通告警能发送，再用安全的模拟事件或独立测试环境验证 Agent 能受理请求；不要主动制造硬件故障。
 
 `agent` 返回 `accepted` 表示排队受理，不代表推理已成功或通知已送达。SQLite 使用 `alerts` + `alert_routes` 分别记录告警与投递分路；任何一路失败只重试该路。升级后的 CLI、Hub、Webhook 配置和投递语义详见 [事件路由](EVENT_ROUTING.zh-CN.md)。GitHub CI 已通过 Python 3.10、3.12 与 Ruff，但实机 Hermes/飞书链路仍未确认。
+
+
+## 新版交互配置与诊断
+
+![配置中心](media/cli/zh-CN/01-config-center.svg)
+
+`bash install.sh --reconfigure` 使用统一配置中心，审查草稿后仍须确认应用。独立 `kalico-monitor config` 仅保存本地配置；`config --apply` 同步 Hermes 与服务。完整操作见[图文手册](CLI_UX.zh-CN.md)。
+
+```bash
+.venv/bin/kalico-monitor doctor --offline
+.venv/bin/kalico-monitor doctor
+```
+
+Doctor 只读、不发通知，离线模式跳过实时网络检查。最终仍需验证真实事件及飞书送达。

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 565" role="img" aria-label="配置中心">
+<rect width="1040" height="565" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">KALICO MONITOR</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">本地配置 | PEEK-01 | 0 项未保存修改</text>
+<text x="30" y="136" fill="#94a3b8" xml:space="preserve">Moonraker: http://192.168.1.100:7125 · 未测试</text>
+<text x="30" y="160" fill="#2dd4bf" xml:space="preserve">? 配置中心  ↑ ↓ / Enter</text>
+<text x="30" y="184" fill="#e2e8f0" xml:space="preserve">  打印机连接</text>
+<text x="30" y="208" fill="#e2e8f0" xml:space="preserve">  Hermes 与通知目标</text>
+<text x="30" y="232" fill="#e2e8f0" xml:space="preserve">  监控参数</text>
+<text x="30" y="256" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ 事件管理与路由</text>
+<text x="30" y="280" fill="#e2e8f0" xml:space="preserve">  状态显示字段</text>
+<text x="30" y="304" fill="#e2e8f0" xml:space="preserve">  数据与授权</text>
+<text x="30" y="328" fill="#e2e8f0" xml:space="preserve">  自定义事件规则</text>
+<text x="30" y="352" fill="#e2e8f0" xml:space="preserve">  Direct 消息编辑</text>
+<text x="30" y="376" fill="#e2e8f0" xml:space="preserve">  综合诊断（已保存配置）</text>
+<text x="30" y="400" fill="#e2e8f0" xml:space="preserve">  查看配置摘要</text>
+<text x="30" y="424" fill="#e2e8f0" xml:space="preserve">  测试 Moonraker HTTP</text>
+<text x="30" y="448" fill="#e2e8f0" xml:space="preserve">  预览并确认配置</text>
+<text x="30" y="472" fill="#e2e8f0" xml:space="preserve">  Language / 语言</text>
+<text x="30" y="496" fill="#e2e8f0" xml:space="preserve">  退出</text>
+<path d="M20 529H1020" stroke="#334155"/><text x="30" y="550" font-size="13" fill="#94a3b8">源码对应的界面示意 · 模拟数据 · 非实机截图</text>
+</g></svg>
