@@ -10,8 +10,8 @@ import re
 import tempfile
 from pathlib import Path
 
-from .event_registry import BUILTINS, NATIVE
-from .policy import EVENT_MODES, mode_for, parse_modes
+from .event_registry import BUILTINS
+from .policy import EVENT_MODES, parse_modes
 
 MONITOR_OPTIONS = {
     "progress_report_minutes": "KALICO_PROGRESS_REPORT_MINUTES",
@@ -132,48 +132,3 @@ def save_cfg(path: Path, values: dict[str, str]) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-
-
-def edit_events(current: str, ask=input, out=print) -> str:
-    """Interactive per-event mode editor; no file modifications until confirmed."""
-    policies = parse_modes(current)
-    original = current
-    events = list(LIFECYCLE_EVENTS) + [name for name, item in NATIVE.items() if item.forwardable]
-    for name in policies:
-        if name not in events and name != "default":
-            events.append(name)
-    while True:
-        out("\n事件路由 (off=关闭 / direct=直推飞书 / agent=模型分析 / both=两路)")
-        out(f"[d] 默认策略: {policies['default']}")
-        for i, name in enumerate(events, 1):
-            out(f"[{i}] {name}: {mode_for(name, policies)}")
-        out("[a] 添加自定义事件  [s] 保存  [0] 取消")
-        choice = ask("请选择事件：").strip().lower()
-        if choice == "0":
-            return original
-        if choice == "s":
-            names = ["default"] + [name for name in events if name in policies]
-            result = ",".join(f"{name}={policies[name]}" for name in names)
-            parse_modes(result)
-            return result
-        if choice == "a":
-            name = ask("事件名称：").strip()
-            if not _VALID_KIND.fullmatch(name) or name == "default":
-                out("事件名称只能包含字母、数字和下划线")
-                continue
-            if name not in events:
-                events.append(name)
-        elif choice == "d":
-            name = "default"
-        elif choice.isdecimal() and 1 <= int(choice) <= len(events):
-            name = events[int(choice) - 1]
-        else:
-            out("无效选项。")
-            continue
-        mode = ask(f"{name} 处理方式 [off/direct/agent/both]（回车保留）：").strip().lower()
-        if not mode:
-            continue
-        if mode not in EVENT_MODES:
-            out("仅支持 off、direct、agent、both")
-            continue
-        policies[name] = mode

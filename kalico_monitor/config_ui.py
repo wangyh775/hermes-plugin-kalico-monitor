@@ -1,0 +1,260 @@
+"""One staged configuration editor for local and installer entry points."""
+from __future__ import annotations
+
+import secrets
+
+from .event_registry import REGISTRY, SOURCE_TYPES, definition
+from .policy import mode_for, parse_modes, validate_modes
+from .setup import LABELS, SECRET_KEYS, defaults, masked, validate_all, validate_field
+from .status_fields import FIELD_LABELS, parse_fields
+from .terminal_ui import Choice, Terminal
+
+GROUPS = {
+    "printer": ("打印机连接", ("KALICO_PRINTER_NAME", "MOONRAKER_URL", "MOONRAKER_API_KEY")),
+    "hermes": ("Hermes 与通知目标", ("HERMES_WEBHOOK_URL", "HERMES_AGENT_WEBHOOK_URL",
+                              "HERMES_WEBHOOK_SECRET", "KALICO_DIRECT_CHAT_ID",
+                              "KALICO_AGENT_CHAT_ID")),
+    "monitor": ("监控参数", ("KALICO_DISCONNECT_SECONDS", "KALICO_STALL_MINUTES",
+                         "KALICO_PROGRESS_REPORT_MINUTES")),
+    "status": ("状态显示字段", ("KALICO_STATUS_FIELDS", "KALICO_CHAMBER_OBJECT")),
+    "advanced": ("数据与授权", ("KALICO_MONITOR_DB", "KALICO_ALLOWED_CHAT_IDS")),
+}
+SOURCES = {
+    "moonraker_lifecycle": "打印生命周期事件",
+    "moonraker_native": "Moonraker 原生事件",
+    "klipper_extension": "Klipper 扩展事件",
+    "monitor_internal": "Monitor 内部事件",
+    "custom_rule": "用户自定义事件",
+    "external": "外部事件",
+}
+MODES = [
+    Choice("off", "Off — 不发送通知"),
+    Choice("direct", "Direct — 零 LLM 直推"),
+    Choice("agent", "Agent — 智能体分析"),
+    Choice("both", "Both — 两路通知"),
+]
+
+
+def display(key: str, value: str) -> str:
+    if key in {"KALICO_DIRECT_CHAT_ID", "KALICO_AGENT_CHAT_ID"} and not value:
+        return "继承 Hermes 默认群"
+    if key == "KALICO_CHAMBER_OBJECT" and not value:
+        return "自动发现"
+    return masked(key, value)
+
+
+def effective_mode(name, policies, rules):
+    if name in policies:
+        return mode_for(name, policies)
+    entry = definition(name, rules)
+    if entry is not None and entry.source_type == "custom_rule":
+        return entry.default_mode
+    return mode_for(name, policies)
+
+
+def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
+    """Registry-backed editor; catalog-only entries are read-only."""
+    original = parse_modes(current)
+    policies = dict(original)
+    entries = {**REGISTRY, **{rule.name: definition(rule.name, rules) for rule in rules}}
+    while True:
+        ui.heading("EVENT MANAGER", "注册目录 ≠ 实际观测；原生事件默认关闭")
+        choices = [Choice("default", f"默认策略：{policies['default']}")]
+        choices += [Choice(source, f"{SOURCES[source]} · "
+                           f"{sum(e.source_type == source for e in entries.values())}")
+                    for source in SOURCE_TYPES
+                    if any(e.source_type == source for e in entries.values())]
+        choices += [Choice("search", "搜索事件"), Choice("critical", "关键故障快捷策略"),
+                    Choice("save", "确认事件修改"), Choice("back", "取消")]
+        unknown = [name for name in policies if name not in entries and name != "default"]
+        if unknown:
+            choices.insert(-2, Choice("legacy", "未注册 / 废弃策略（仅允许移除）"))
+        group = ui.choose("选择事件分类", choices)
+        if group == "back":
+            return current
+        if group == "save":
+            if policies == original:
+                return current
+            try:
+                validate_modes(policies, rules)
+            except ValueError as exc:
+                ui.line(str(exc), "error")
+                continue
+            return ",".join(f"{name}={mode}" for name, mode in policies.items())
+        if group == "default":
+            policies["default"] = ui.choose("默认通知策略", MODES, policies["default"])
+            continue
+        if group == "critical":
+            mode = ui.choose("关键故障策略", MODES[1:] + [Choice("back", "返回")])
+            if mode != "back":
+                policies.update(klippy_shutdown=mode, filament_jam_confirmed=mode)
+            continue
+        if group == "legacy":
+            name = ui.choose("选择需要移除的策略",
+                             [Choice(n, n) for n in unknown] + [Choice("back", "返回")])
+            if name != "back" and ui.confirm("移除该策略？"):
+                policies.pop(name, None)
+            continue
+        if group == "search":
+            query = ui.text("搜索事件名称或描述（留空返回）：").casefold()
+            if not query:
+                continue
+            selected = [e for e in entries.values()
+                        if query in e.kind.casefold() or query in e.description.casefold()]
+        else:
+            selected = [e for e in entries.values() if e.source_type == group]
+        while True:
+            items = []
+            for entry in selected:
+                if not entry.forwardable:
+                    label = "CATALOG · 只读"
+                else:
+                    mode = effective_mode(entry.kind, policies, rules).upper()
+                    label = mode if entry.kind in policies else f"{mode} (继承)"
+                items.append(Choice(entry.kind, f"{entry.kind} · {entry.description} · {label}"))
+            name = ui.choose("选择事件", items + [Choice("back", "返回分类")])
+            if name == "back":
+                break
+            entry = entries[name]
+            ui.heading(name, f"{entry.description} | {entry.source_type} | {entry.severity}")
+            if not entry.forwardable:
+                ui.line("该事件仅供目录查询，不支持转发。", "muted")
+                continue
+            mode = ui.choose("通知方式", [Choice("inherit", "继承事件默认行为")] + MODES
+                             + [Choice("back", "返回")],
+                             policies.get(name, "inherit"))
+            if mode == "inherit":
+                policies.pop(name, None)
+            elif mode != "back":
+                policies[name] = mode
+
+
+def edit_status(current: str, ui: Terminal) -> str:
+    while True:
+        selected = ui.checklist("/kalico status 显示字段",
+                                [Choice(k, f"{v} ({k})") for k, v in FIELD_LABELS.items()],
+                                list(parse_fields(current)))
+        if selected:
+            return ",".join(selected)
+        ui.line("至少选择一个显示字段。", "error")
+
+
+def edit_field(key: str, current: str, ui: Terminal) -> str:
+    if key == "KALICO_STATUS_FIELDS":
+        return edit_status(current, ui)
+    if key in SECRET_KEYS:
+        choices = [Choice("keep", "保留现有值"), Choice("manual", "隐藏输入新密钥")]
+        choices += ([Choice("generate", "自动生成并保存")]
+                    if key == "HERMES_WEBHOOK_SECRET" else [Choice("clear", "清除密钥")])
+        action = ui.choose(f"{LABELS[key]}：{display(key, current)}", choices, "keep")
+        if action == "keep":
+            return current
+        if action == "generate":
+            return secrets.token_hex(32)
+        if action == "clear":
+            return ""
+        raw = ui.text("输入新密钥：", secret=True)
+    else:
+        raw = ui.text(f"{LABELS[key]} [{display(key, current)}]（回车保留，- 清空）：")
+        if not raw:
+            return current
+        raw = "" if raw == "-" else raw
+    return validate_field(key, raw)
+
+
+def changes_between(original, pending):
+    return {k: v for k, v in pending.items() if original.get(k) != v}
+
+
+def review_changes(original, pending, ui):
+    changes = changes_between(original, pending)
+    ui.heading("REVIEW CHANGES", f"{len(changes)} 项配置变更")
+    for key, value in changes.items():
+        if key in SECRET_KEYS:
+            ui.line(f"{LABELS[key]}：已变更（密钥隐藏）", "warning")
+        else:
+            ui.line(f"{LABELS[key]}：{display(key, original.get(key, ''))} → "
+                    f"{display(key, value)}", "accent")
+    return changes
+
+
+def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = False,
+                      rules=(), path=None) -> dict[str, str] | None:
+    """Stage edits only. Callers retain their own persistence/apply boundaries."""
+    original = {**defaults(), **values}
+    pending = dict(original)
+    while True:
+        ui.heading("KALICO MONITOR", ("配置并同步 Hermes" if apply else "本地配置")
+                   + f" | {pending['KALICO_PRINTER_NAME']} | "
+                   + f"{len(changes_between(original, pending))} 项未保存修改")
+        ui.line(f"Moonraker: {pending['MOONRAKER_URL']} · 连接状态：未测试", "muted")
+        choices = [Choice(k, title) for k, (title, _) in GROUPS.items()]
+        choices.insert(3, Choice("events", "事件管理与路由"))
+        choices += [Choice("show", "查看配置摘要"), Choice("test", "测试 Moonraker HTTP"),
+                    Choice("save", "预览并确认配置"), Choice("back", "退出")]
+        group = ui.choose("配置中心", choices)
+        if group == "back":
+            if not changes_between(original, pending) or ui.confirm("放弃未保存修改？"):
+                return None
+            continue
+        if group == "events":
+            pending["KALICO_EVENT_MODES"] = edit_event_routes(
+                pending["KALICO_EVENT_MODES"], ui, rules)
+            continue
+        if group == "show":
+            ui.heading("CONFIGURATION", str(path) if path else "")
+            for key in LABELS:
+                if key != "KALICO_WATCH_NOZZLE_FORCE":
+                    ui.line(f"{LABELS[key]}：{display(key, pending[key])}")
+            continue
+        if group == "test":
+            from .setup import test_moonraker
+
+            test_moonraker(pending, ui.line)
+            continue
+        if group == "save":
+            if apply:
+                from .bootstrap import secret_needs_generation
+
+                if secret_needs_generation(pending["HERMES_WEBHOOK_SECRET"]):
+                    pending["HERMES_WEBHOOK_SECRET"] = secrets.token_hex(32)
+                    ui.line("未检测到有效密钥；确认后自动生成并同步。", "warning")
+            try:
+                validate_all(pending)
+                modes = parse_modes(pending["KALICO_EVENT_MODES"])
+                validate_modes(modes, rules)
+                for rule in rules:
+                    modes.setdefault(rule.name, rule.mode)
+                if (not apply and any(v in {"agent", "both"} for v in modes.values())
+                        and not pending["HERMES_AGENT_WEBHOOK_URL"]):
+                    raise ValueError("启用 agent/both 时必须配置 Agent Webhook 地址。")
+            except ValueError as exc:
+                ui.line(f"配置校验失败：{exc}", "error")
+                continue
+            changes = review_changes(original, pending, ui)
+            if apply and not changes:
+                ui.line("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
+                return {}
+            note = ("确认配置变更？下一步仍需确认同步 Hermes 与服务。"
+                    if apply else "确认仅保存本地配置？不会同步 Hermes 或重启服务。")
+            if ui.confirm(note):
+                return changes if apply else pending
+            continue
+        title, keys = GROUPS[group]
+        while True:
+            ui.heading(title)
+            # The installer derives the webhook endpoints itself; do not expose
+            # editable values that bootstrap would silently overwrite.
+            visible = [k for k in keys if not (apply and k in {
+                "HERMES_WEBHOOK_URL", "HERMES_AGENT_WEBHOOK_URL"})]
+            if apply and group == "hermes":
+                ui.line("Webhook 地址由 Hermes 安装配置自动生成。", "muted")
+            key = ui.choose("选择配置项",
+                            [Choice(k, f"{LABELS[k]}：{display(k, pending[k])}")
+                             for k in visible] + [Choice("back", "返回配置中心")])
+            if key == "back":
+                break
+            try:
+                pending[key] = edit_field(key, pending[key], ui)
+            except ValueError as exc:
+                ui.line(f"无效配置：{exc}", "error")

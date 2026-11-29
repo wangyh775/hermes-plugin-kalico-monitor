@@ -24,8 +24,7 @@ from .custom_config import load_sections
 from .handlers import sync_routes
 from .notifier import make_request
 from .policy import parse_modes
-from .setup import LABELS, PLACEHOLDERS, masked, read_env, save_env, validate_all, validate_field
-from .status_fields import FIELD_LABELS, parse_fields
+from .setup import PLACEHOLDERS, read_env, save_env, validate_all, validate_field
 
 DIRECT_PROMPT = """【Kalico Monitor 告警】
 {message}"""
@@ -512,148 +511,16 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
     return backups
 
 
-EDITABLE = (
-    "MOONRAKER_URL", "KALICO_PRINTER_NAME", "MOONRAKER_API_KEY",
-    "KALICO_WATCH_NOZZLE_FORCE", "KALICO_PROGRESS_REPORT_MINUTES",
-    "KALICO_STALL_MINUTES", "KALICO_DISCONNECT_SECONDS",
-    "KALICO_EVENT_MODES", "KALICO_ALLOWED_CHAT_IDS",
-    "KALICO_STATUS_FIELDS", "KALICO_CHAMBER_OBJECT",
-    "KALICO_DIRECT_CHAT_ID", "KALICO_AGENT_CHAT_ID",
-)
-
-
-def select_status_fields(current: str, ask=input, out=print) -> str:
-    """Toggle status fields interactively; no changes until confirmed."""
-    selected = list(parse_fields(current))
-    keys = list(FIELD_LABELS)
-    while True:
-        out("\n/kalico status 显示字段（输入编号切换）")
-        for index, key in enumerate(keys, 1):
-            marker = "x" if key in selected else " "
-            out(f"[{index}] [{marker}] {FIELD_LABELS[key]} ({key})")
-        out("[s] 保存选择  [0] 取消")
-        choice = ask("选择：").strip().lower()
-        if choice == "0":
-            return current
-        if choice == "s":
-            if not selected:
-                out("至少选择一个显示字段。")
-                continue
-            return validate_field("KALICO_STATUS_FIELDS", ",".join(selected))
-        if choice.isdecimal() and 1 <= int(choice) <= len(keys):
-            key = keys[int(choice) - 1]
-            if key in selected:
-                selected.remove(key)
-            else:
-                selected.append(key)
-            selected.sort(key=keys.index)
-        else:
-            out("无效选项。")
-
-
 def reconfigure_menu(values: dict[str, str], ask=input, out=print,
-                     secret_ask=None) -> dict[str, str] | None:
-    """Stage changes; cancel or declined confirmation never writes to disk."""
-    if secret_ask is None:
-        import getpass
-        secret_ask = getpass.getpass
-    pending = dict(values)
-    while True:
-        out("\nKalico Monitor 现有配置（回车保留原值）")
-        for index, key in enumerate(EDITABLE[:9], 1):
-            out(f"[{index}] {LABELS[key]}: {masked(key, pending.get(key, ''))}")
-        out("[10] 关键故障策略（direct / agent / both）")
-        out("[12] /kalico status 选择显示字段  [14] 逐事件通知策略")
-        out(f"[13] 腔体温度对象：{masked('KALICO_CHAMBER_OBJECT', pending.get('KALICO_CHAMBER_OBJECT', ''))}")
-        out("[15] 直推飞书会话 ID  [16] 分析飞书会话 ID")
-        out("[11] 确认并保存   [0] 取消")
-        choice = ask("请选择：").strip()
-        if choice == "0":
-            return None
-        if choice == "12":
-            pending["KALICO_STATUS_FIELDS"] = select_status_fields(
-                pending["KALICO_STATUS_FIELDS"], ask, out)
-            continue
-        if choice == "13":
-            raw = ask("腔体温度对象（回车保留，- 为自动发现）：").strip()
-            if raw:
-                try:
-                    pending["KALICO_CHAMBER_OBJECT"] = validate_field(
-                        "KALICO_CHAMBER_OBJECT", "" if raw == "-" else raw)
-                except ValueError as exc:
-                    out(f"输入无效：{exc}")
-            continue
-        if choice in {"15", "16"}:
-            key = "KALICO_DIRECT_CHAT_ID" if choice == "15" else "KALICO_AGENT_CHAT_ID"
-            raw = ask(f"{LABELS[key]} [{pending.get(key, '')}]"
-                      "（回车保留，- 清空并继承 Hermes 默认群）：").strip()
-            if raw:
-                try:
-                    pending[key] = validate_field(key, "" if raw == "-" else raw)
-                except ValueError as exc:
-                    out(str(exc))
-            continue
-        if choice == "14":
-            from .monitor_cfg import edit_events
-            pending["KALICO_EVENT_MODES"] = edit_events(pending["KALICO_EVENT_MODES"], ask, out)
-            continue
-        if choice == "10":
-            mode = ask("关键故障模式 [direct/agent/both]：").strip()
-            if mode not in MODES:
-                out("模式无效。")
-                continue
-            raw = {}
-            for pair in filter(None, (x.strip() for x in pending["KALICO_EVENT_MODES"].split(","))):
-                kind, old_mode = (x.strip() for x in pair.split("=", 1))
-                raw[kind] = old_mode
-            raw["klippy_shutdown"] = mode
-            raw["filament_jam_confirmed"] = mode
-            pending["KALICO_EVENT_MODES"] = ",".join(
-                f"{key}={value}" for key, value in raw.items())
-            continue
-        if choice == "11":
-            # Existing/manual configurations may lack a signing key. The
-            # wizard does not expose this field, so repair it before full
-            # validation instead of making the confirmation menu unusable.
-            if secret_needs_generation(pending.get("HERMES_WEBHOOK_SECRET", "")):
-                pending["HERMES_WEBHOOK_SECRET"] = secrets.token_hex(32)
-                out("未检测到有效的 Hermes Webhook 密钥；保存时将自动生成并同步。")
-            try:
-                validate_all(pending)
-            except ValueError as exc:
-                out(f"配置校验失败：{exc}")
-                continue
-            changed = {key: pending[key] for key in EDITABLE
-                       if pending[key] != values.get(key)}
-            if pending["HERMES_WEBHOOK_SECRET"] != values.get("HERMES_WEBHOOK_SECRET"):
-                changed["HERMES_WEBHOOK_SECRET"] = pending["HERMES_WEBHOOK_SECRET"]
-            if not changed:
-                out("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
-                return {}
-            out("即将应用：")
-            for key in changed:
-                if key == "HERMES_WEBHOOK_SECRET":
-                    out("  Hermes Webhook 密钥：自动生成并同步（不显示明文）")
-                else:
-                    out(f"  {LABELS[key]}: {masked(key, values.get(key, ''))} -> "
-                        f"{masked(key, changed[key])}")
-            if ask("确认备份并应用？[y/N]：").strip().lower() in {"y", "yes"}:
-                return changed
-            out("没有写入，继续编辑。")
-            continue
-        if not choice.isdecimal() or not 1 <= int(choice) <= 9:
-            out("无效选项。")
-            continue
-        key = EDITABLE[int(choice) - 1]
-        raw = (secret_ask("输入新密钥（回车保留，- 清除）：")
-               if key == "MOONRAKER_API_KEY"
-               else ask(f"{LABELS[key]} 新值（回车保留，- 清空）："))
-        if not raw.strip():
-            continue
-        try:
-            pending[key] = validate_field(key, "" if raw.strip() == "-" else raw.strip())
-        except ValueError as exc:
-            out(f"输入无效：{exc}")
+                     secret_ask=None, *, rules=()) -> dict[str, str] | None:
+    from .config_ui import configure_session
+    from .terminal_ui import Terminal
+
+    try:
+        return configure_session(values, Terminal(ask, out, secret_ask), apply=True, rules=rules)
+    except (EOFError, KeyboardInterrupt):
+        out("\n已取消；未修改配置。")
+        return None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -678,7 +545,9 @@ def main(argv: list[str] | None = None) -> None:
         if not env_path.is_file():
             parser.error("尚未找到安装配置，请先运行 bash install.sh")
         current = read_env(env_path)
-        overrides = reconfigure_menu(current)
+        from .monitor_cfg import cfg_path
+
+        overrides = reconfigure_menu(current, rules=load_sections(cfg_path(env_path))[1])
         if overrides is None:
             print("已取消；未修改配置和插件。")
             return

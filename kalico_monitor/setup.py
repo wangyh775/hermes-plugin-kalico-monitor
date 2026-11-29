@@ -6,7 +6,6 @@ import getpass
 import json
 import os
 import re
-import secrets
 import sys
 import tempfile
 import urllib.request
@@ -27,15 +26,6 @@ KEYS = (
 )
 SECRET_KEYS = frozenset({"MOONRAKER_API_KEY", "HERMES_WEBHOOK_SECRET"})
 PLACEHOLDERS = frozenset({"GENERATE_A_LONG_RANDOM_SECRET", "INSECURE_NO_AUTH"})
-GROUPS = {
-    "1": ("打印机与 Moonraker", KEYS[:3]),
-    "2": ("Hermes Webhook", KEYS[3:5]),
-    "3": ("数据库与会话授权", KEYS[5:7]),
-    "4": ("监控与通知", KEYS[7:11]),
-    "8": ("LLM 分析与事件策略", KEYS[11:13]),
-    "9": ("状态命令显示字段", KEYS[13:15]),
-    "10": ("飞书投递目标", KEYS[15:]),
-}
 LABELS = {
     "KALICO_DIRECT_CHAT_ID": "直推飞书会话 ID",
     "KALICO_AGENT_CHAT_ID": "分析飞书会话 ID",
@@ -304,103 +294,26 @@ def test_moonraker(values: dict[str, str], out=print, timeout: int = 4) -> bool:
     return True
 
 
-def prompt_value(key: str, current: str, ask, secret_ask, out) -> tuple[str, bool]:
-    if key == "KALICO_EVENT_MODES":
-        from .monitor_cfg import edit_events
-        return edit_events(current, ask, out), False
-    if key in SECRET_KEYS:
-        out(f"{LABELS[key]}: {masked(key, current)}")
-        while True:
-            if key == "HERMES_WEBHOOK_SECRET":
-                choice = ask("  [1] 保留  [2] 自动生成  [3] 手动输入：").strip() or "1"
-                if choice == "2":
-                    return secrets.token_hex(32), True
-                if choice == "1":
-                    return current, False
-                if choice != "3":
-                    out("无效选项")
-                    continue
-            else:
-                choice = ask("  [1] 保留  [2] 手动输入  [3] 清除：").strip() or "1"
-                if choice == "1":
-                    return current, False
-                if choice == "3":
-                    return "", False
-                if choice != "2":
-                    out("无效选项")
-                    continue
-            try:
-                return validate_field(key, secret_ask("  新密钥（隐藏输入）：")), False
-            except ValueError as exc:
-                out(f"无效配置：{exc}")
-    while True:
-        raw = ask(f"{LABELS[key]} [{masked(key, current)}]（回车保留，- 清空）：").strip()
-        if not raw:
-            return current, False
-        try:
-            return validate_field(key, "" if raw == "-" else raw), False
-        except ValueError as exc:
-            out(f"无效配置：{exc}")
-
-
 def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool:
-    values = read_env(path)
-    generated_secret = None
-    out(f"Kalico Monitor 交互配置\n文件：{path}")
-    while True:
-        out("\n[1] Moonraker    [2] Hermes Webhook")
-        out("[3] 数据与授权    [4] 监控与通知")
-        out("[8] LLM 分析与事件策略  [9] /kalico status 显示字段")
-        out("[10] 飞书通知目标（空值继承 Hermes 默认群）")
-        out("[5] 查看摘要      [6] 测试 Moonraker")
-        out("[7] 保存退出      [0] 放弃修改")
-        choice = ask("请选择：").strip()
-        if choice in GROUPS:
-            title, keys = GROUPS[choice]
-            out(f"--- {title} ---")
-            for key in keys:
-                value, generated = prompt_value(key, values[key], ask, secret_ask, out)
-                values[key] = value
-                if key == "HERMES_WEBHOOK_SECRET":
-                    generated_secret = value if generated else None
-        elif choice == "5":
-            show(values, out)
-        elif choice == "6":
-            test_moonraker(values, out)
-        elif choice == "7":
-            try:
-                values = validate_all(values)
-            except ValueError as exc:
-                out(f"配置校验失败：{exc}。请返回菜单修改。")
-                continue
-            out("保存前摘要（密钥隐藏）：")
-            show(values, out)
-            if ask("确认写入？[y/N]：").strip().lower() not in {"y", "yes"}:
-                out("未写入，返回菜单。")
-                continue
-            if any(mode == "agent" or mode == "both" for kind, mode in parse_modes(values["KALICO_EVENT_MODES"]).items()) and not values["HERMES_AGENT_WEBHOOK_URL"]:
-                out("启用 agent/both 时必须配置 Hermes Agent Webhook 地址。")
-                continue
-            try:
-                save_local_config(path, values)
-            except (OSError, ValueError) as exc:
-                out(f"保存失败，配置已尝试回滚：{type(exc).__name__}: {exc}")
-                continue
-            out(f"已保存：{path} 和对应 monitor.cfg（权限 0600）")
-            if generated_secret and values["HERMES_WEBHOOK_SECRET"] == generated_secret:
-                out("请将以下新 Secret 同步到 Hermes Webhook 路由（仅显示本次）：")
-                out(generated_secret)
-                out("请勿发送到群聊或提交 Git。")
-            out("向导不会修改 ~/.hermes/config.yaml，也不会重启服务。")
-            out("请同步 Hermes 路由 Secret 和目标 chat_id，然后执行：")
-            out("  systemctl --user restart kalico-monitor")
-            out("Hermes Gateway 如有旧环境变量覆盖，也需单独更新/重启。")
-            return True
-        elif choice == "0":
-            out("已放弃，未修改配置文件。")
-            return False
-        else:
-            out("无效选项。")
+    from .config_ui import configure_session
+    from .custom_config import load_sections
+    from .monitor_cfg import cfg_path
+    from .terminal_ui import Terminal
+
+    ui = Terminal(ask, out, secret_ask)
+    rules = load_sections(cfg_path(path))[1]
+    values = configure_session(read_env(path), ui, rules=rules, path=path)
+    if values is None:
+        ui.line("已放弃，未修改配置文件。")
+        return False
+    try:
+        save_local_config(path, values)
+    except (OSError, ValueError) as exc:
+        ui.line(f"保存失败，配置已尝试回滚：{type(exc).__name__}: {exc}", "error")
+        return False
+    ui.line(f"已保存：{path} 和对应 monitor.cfg（权限 0600）", "success")
+    ui.line("尚未同步 Hermes 或重启服务；请运行 kalico-monitor config --apply。")
+    return True
 
 
 def main(argv: list[str] | None = None) -> None:
