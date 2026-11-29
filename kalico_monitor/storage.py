@@ -215,7 +215,8 @@ class Outbox:
             return WriteResult(digest, "quarantined")
         incident = (alert.payload or {}).get("incident_key")
         # Source linkage is transport metadata only; never rewrite the producer payload.
-        if alert.kind.startswith("filament_") and alert.source_id:
+        if (alert.kind.startswith("filament_") or
+                (entry is not None and entry.source_object == "filament_force")) and alert.source_id:
             source = alert.payload or {}
             boot = source.get("boot_id")
             root = source.get("incident_id") or source.get("event_id")

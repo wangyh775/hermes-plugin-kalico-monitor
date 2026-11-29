@@ -15,6 +15,8 @@ import aiohttp
 
 from .event_registry import REGISTRY, EventDefinition
 from .events import Alert
+from .filament_events import EVENT_NAME, EVENTS, NOTIFY_PREFIX, OBJECT, FilamentEventTracker
+from .filament_events import valid_event as valid_filament_event
 
 LIMIT = 256
 SCAN_BATCH = 32
@@ -62,12 +64,12 @@ def dynamic_kind(transport, source, name):
     return f"discovered_{transport}_{slug}_{hashlib.sha256(raw.encode()).hexdigest()[:16]}"
 
 
-def safe_payload(value):
+def safe_payload(value, *, limit=65536):
     """Explicit event data only; reject sensitive keys and bounded invalid JSON."""
     if not isinstance(value, dict):
         return False
     try:
-        if len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 65536:
+        if len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")) > limit:
             return False
     except (TypeError, ValueError, OverflowError, UnicodeError, RecursionError):
         return False
@@ -117,13 +119,14 @@ def entries(catalog):
 
 
 class DynamicDiscovery:
-    def __init__(self, store, modes, config):
+    def __init__(self, store, modes, config, *, filament_legacy=False):
         self.store, self.modes, self.config = store, modes, config
         raw = store.get_meta(catalog_key(store.printer), {})
         self.catalog = raw if isinstance(raw, dict) else {}
         self.objects = set()
         self.scan_offset = 0
         self.next_scan = 0.0
+        self.filament_tracker = FilamentEventTracker(store, self, legacy=filament_legacy)
         for key in entries(self.catalog):
             modes.setdefault(key, config.default_mode)
         # Availability is observation-based, never inferred from an old process.
@@ -157,7 +160,8 @@ class DynamicDiscovery:
             f"{source}: {name}", source_object=source if transport == "klipper" else None,
             native_method=name if transport == "native" else None,
             severity=severity, default_mode=self.config.default_mode,
-            payload_schema="discovered_event_v1", dedup_policy="source_event_id",
+            payload_schema=("filament_journal_v1" if source == OBJECT and transport == "klipper"
+                            else "discovered_event_v1"), dedup_policy="source_event_id",
             notification_interval=2 if transport != "klipper" else 0,
         )
         self.catalog[key] = {"definition": vars(entry), "transport": transport,
@@ -165,6 +169,11 @@ class DynamicDiscovery:
         self._save()
         self.modes.setdefault(key, self.config.default_mode)
         return key
+
+    def register_filament(self, name, severity="info"):
+        if (not isinstance(name, str) or not EVENT_NAME.fullmatch(name) or name in EVENTS):
+            return None
+        return self.register("klipper", OBJECT, name, severity)
 
     def _emit(self, transport, source, name, data, method):
         if not isinstance(name, str) or not valid_event(data, name):
@@ -208,6 +217,13 @@ class DynamicDiscovery:
         first = params[0]
         if not isinstance(first, dict):
             return False
+        if method.startswith(NOTIFY_PREFIX):
+            # Both transports share the same canonical event identity and cursor.
+            name = method.removeprefix(NOTIFY_PREFIX)
+            if not self.config.moonraker_native or first.get("kind") != name:
+                return False
+            return bool(self.filament_tracker.observe_events(
+                [first], {}, source_method=method, allow_discovery=True))
         if method == "notify_agent_event" and self.config.moonraker_agent:
             agent, name = first.get("agent"), first.get("event")
             if not isinstance(agent, str) or not NAME.fullmatch(agent) or not isinstance(name, str):
@@ -224,8 +240,10 @@ class DynamicDiscovery:
         return False
 
     def observe_object(self, source, value, *, ingest=True):
-        if not isinstance(value, dict) or source == "filament_force":
+        if not isinstance(value, dict):
             return False
+        if source == OBJECT:
+            return self.observe_filament_object(value, ingest=ingest)
         manifest = value.get("event_manifest")
         declared = isinstance(manifest, dict) and type(manifest.get("schema")) is int and manifest["schema"] == 1
         supported = declared and isinstance(manifest.get("events"), dict)
@@ -256,9 +274,33 @@ class DynamicDiscovery:
                         self.register("klipper", source, name, event.get("severity", "info"))
         return supported
 
-    def observe_status(self, status):
+    def observe_filament_object(self, value, *, ingest=True, state=None, source_method=None):
+        if not isinstance(value, dict):
+            return False
+        discover = self.config.enabled and self.config.klipper_extension
+        manifest = value.get("event_manifest")
+        declared = (isinstance(manifest, dict) and type(manifest.get("schema")) is int
+                    and manifest["schema"] == 1 and isinstance(manifest.get("events"), dict))
+        journal = value.get("events")
+        if discover:
+            if declared:
+                for name, spec in list(manifest["events"].items())[:LIMIT]:
+                    if isinstance(spec, dict):
+                        self.register_filament(name, spec.get("severity", "info"))
+            if not ingest and isinstance(journal, list):
+                for event in journal[:LIMIT]:
+                    if valid_filament_event(event, allow_unknown=True) and safe_payload(event, limit=256_000):
+                        self.register_filament(event["kind"], event.get("severity", "info"))
+        if ingest and (discover or self.filament_tracker.legacy):
+            self.filament_tracker.observe({OBJECT: value}, state or {}, source_method=source_method)
+        return discover and (declared or isinstance(journal, list))
+
+    def observe_status(self, status, state=None, *, source_method=None):
+        if self.filament_tracker.legacy or (self.config.enabled and self.config.klipper_extension
+                                             and OBJECT in self.objects):
+            self.observe_filament_object(status.get(OBJECT), state=state, source_method=source_method)
         if self.config.enabled and self.config.klipper_extension:
-            for source in sorted(self.objects):
+            for source in sorted(self.objects - {OBJECT}):
                 self.observe_object(source, status.get(source))
 
     def entry(self, kind):
@@ -298,11 +340,14 @@ class DynamicDiscovery:
             self.objects.intersection_update(available)
             self.mark_sources("klipper", available)
             candidates = sorted(n for n in available if isinstance(n, str)
-                                and NAME.fullmatch(n) and n != "filament_force")
+                                and NAME.fullmatch(n) and n != OBJECT)
+            batch = [OBJECT] if OBJECT in available else []
             if candidates:
                 start = self.scan_offset % len(candidates)
-                batch = (candidates[start:] + candidates[:start])[:SCAN_BATCH]
-                self.scan_offset = start + len(batch)
+                selected = (candidates[start:] + candidates[:start])[:SCAN_BATCH - len(batch)]
+                self.scan_offset = start + len(selected)
+                batch += selected
+            if batch:
                 try:
                     async with session.post(url + "/printer/objects/query", headers=headers,
                                             json={"objects": {n: FIELDS for n in batch}},
@@ -312,7 +357,7 @@ class DynamicDiscovery:
                     if isinstance(status, dict):
                         for name in batch:
                             if self.observe_object(name, status.get(name), ingest=False):
-                                if len(self.objects) < 64:
+                                if name in self.objects or len(self.objects) < 64:
                                     self.objects.add(name)
                             else:
                                 self.objects.discard(name)
