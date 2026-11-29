@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from kalico_monitor.config import Settings
+from kalico_monitor.config_ui import edit_event_routes
 from kalico_monitor.discovery import (
     DiscoverySettings,
     DynamicDiscovery,
@@ -12,10 +13,11 @@ from kalico_monitor.discovery import (
     read_catalog,
 )
 from kalico_monitor.monitor import Monitor
-from kalico_monitor.monitor_cfg import edit_events, load_cfg
+from kalico_monitor.monitor_cfg import load_cfg
 from kalico_monitor.notifier import make_request
 from kalico_monitor.policy import parse_modes, routes_for, validate_modes
 from kalico_monitor.storage import Outbox
+from kalico_monitor.terminal_ui import Terminal
 
 
 def event(name="alarm", event_id="id:1", **extra):
@@ -192,8 +194,10 @@ def test_cfg_reserved_name_template_and_editor(tmp_path):
         d = DynamicDiscovery(db, parse_modes(""), DiscoverySettings())
         d.observe_packet(agent("alarm", "vendor", event()))
         output = []
-        assert edit_events("", lambda _: "s", output.append, catalog=d.catalog) == "default=direct"
-        assert any(key in line and "[动态]" in line and "direct" in line for line in output)
+        answers = iter(["external", "back", "save"])
+        ui = Terminal(ask=lambda _: next(answers), out=output.append, lang="zh")
+        assert edit_event_routes("", ui, catalog=d.catalog) == ""
+        assert any(key in line and "动态" in line and "DIRECT" in line for line in output)
     finally:
         db.close()
     path.write_text("[discovery]\ndefault_mode: agent\n")

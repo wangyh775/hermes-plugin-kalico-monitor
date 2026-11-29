@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 590" role="img" aria-label="Direct 消息字段勾选">
+<rect width="1040" height="590" rx="12" fill="#10151e"/><path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/><text x="520" y="24" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="15">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16"><rect x="20" y="50" width="1000" height="45" rx="6" stroke="#2dd4bf" fill="none"/><text x="32" y="78" fill="#2dd4bf" font-size="18" font-weight="bold">filament_jam_confirmed</text>
+<text x="30" y="120" fill="#2dd4bf" xml:space="preserve">? Direct 字段（选择后覆盖模板）  Space 切换 / Enter 确认</text>
+<text x="30" y="144" fill="#e2e8f0" xml:space="preserve">  ○ 事件 ID (alert_id)</text>
+<text x="30" y="168" fill="#e2e8f0" xml:space="preserve">  ○ 热床温度 (bed)</text>
+<text x="30" y="192" fill="#e2e8f0" xml:space="preserve">  ○ 腔体温度 (chamber)</text>
+<text x="30" y="216" fill="#e2e8f0" xml:space="preserve">  ● 详细信息 (detail)</text>
+<text x="30" y="240" fill="#e2e8f0" xml:space="preserve">  ○ 挤出速度 (mm/s) (e_speed_mm_s)</text>
+<text x="30" y="264" fill="#e2e8f0" xml:space="preserve">  ○ 已打印时间 (elapsed)</text>
+<text x="30" y="288" fill="#e2e8f0" xml:space="preserve">  ○ 文件 (filename)</text>
+<text x="30" y="312" fill="#2dd4bf" xml:space="preserve">❯ ● 喷嘴力 (gf) (force_g)</text>
+<text x="30" y="336" fill="#e2e8f0" xml:space="preserve">  … 其余字段可滚动查看 …</text>
+<text x="30" y="360" fill="#e2e8f0" xml:space="preserve">  ● 事件类型 (kind)</text>
+<text x="30" y="384" fill="#e2e8f0" xml:space="preserve">  ● 打印机 (printer)</text>
+<text x="30" y="408" fill="#e2e8f0" xml:space="preserve">  ● 严重等级 (severity)</text>
+<text x="30" y="432" fill="#e2e8f0" xml:space="preserve">  ● 受力窗口 (window_summary)</text>
+<text x="30" y="456" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="480" fill="#2dd4bf" xml:space="preserve">? 暂存字段配置？</text>
+<text x="30" y="504" fill="#e2e8f0" xml:space="preserve">  否 / 返回</text>
+<text x="30" y="528" fill="#2dd4bf" xml:space="preserve">❯ 是 / 确认</text>
+<path d="M20 552H1020" stroke="#334155"/><text x="30" y="573" fill="#94a3b8" font-size="13">源码对应的界面示意（字段列表摘录） · 非实机截图</text></g></svg>

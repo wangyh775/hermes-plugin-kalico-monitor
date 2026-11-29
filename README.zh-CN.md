@@ -2,16 +2,34 @@
 
 **Kalico / Klipper 实时监控与 Hermes 消息通知插件**
 
-[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md) · [动态事件发现](docs/EVENT_DISCOVERY.zh-CN.md) · [系统架构](docs/ARCHITECTURE.zh-CN.md) · [命令](docs/COMMANDS.zh-CN.md) · [集成](docs/INTEGRATION.zh-CN.md) · [验收](docs/TESTING.zh-CN.md)
+[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md) · [系统架构](docs/ARCHITECTURE.zh-CN.md) · [命令](docs/COMMANDS.zh-CN.md) · [集成](docs/INTEGRATION.zh-CN.md) · [验收](docs/TESTING.zh-CN.md) · [动态事件发现](docs/EVENT_DISCOVERY.zh-CN.md)
 
 > **状态**：实验性项目。当前 `plugin.yaml` 标记 v0.3.0，`pyproject.toml` 仍标记 0.2.0，尚未完成统一正式发布和真实打印机—Hermes Gateway—飞书端到端验收。模拟测试不等于实机可靠性或安全认证。
 
 本项目面向高温 PEEK 等 3D 打印设备，通过 Moonraker 实时订阅 Kalico 状态，自动识别打印完成、暂停、故障、连接异常和可选 filament_force 插件事件，经 Hermes Webhook 向飞书等已连接渠道发送通知。常规告警不调用 LLM，也不依赖摄像头或 Obico。
 
 
+
+## 交互式配置中心
+
+![配置中心主界面（源码对应示意）](docs/media/cli/zh-CN/01-config-center.svg)
+
+统一管理打印机连接、Hermes 通知目标、事件策略、自定义规则、Direct 消息和状态字段；支持中英文、方向键/空格、脱敏差异预览及 Doctor 诊断。
+
+```bash
+.venv/bin/kalico-monitor config
+bash install.sh --reconfigure
+```
+
+普通 config 仅保存本地配置，应用与重启需确认；安装器模式将同步 Hermes。详见[图文操作手册](docs/CLI_UX.zh-CN.md)和[完整命令参考](docs/COMMANDS.zh-CN.md)。图为源码对应的界面示意，非实机截图。
+
+## 动态事件发现
+
+通过现有 Moonraker 连接自动发现符合协议的新事件，注册到 SQLite，并同步进入统一事件路由与 Direct 消息编辑器。新有效事件默认 Direct，CFG 显式策略优先。详见[动态发现协议与边界](docs/EVENT_DISCOVERY.zh-CN.md)。
+
 ## Monitor CFG 与逐事件通知配置
 
-PR #19 已合并，支持独立 `monitor.cfg`、四种事件路由、飞书双路目标、事件列表与观察、模拟通知及配置应用。PR #20 修复默认策略继承、禁用事件的历史重试、飞书目标清空和两份配置回滚。菜单 15/16 输入 `-` 可清除显式群 ID 并继承 Hermes 默认群。完整说明见[配置参考](docs/CONFIGURATION.zh-CN.md#monitor-cfg-配置与事件管理)。项目尚未完成实机—Hermes—飞书端到端验收。
+PR #19 已合并，支持独立 `monitor.cfg`、四种事件路由、飞书双路目标、事件列表与观察、模拟通知及配置应用。PR #20 修复默认策略继承、禁用事件的历史重试、飞书目标清空和两份配置回滚。在「Hermes 与通知目标」中输入 `-` 可清除显式群 ID 并继承 Hermes 默认群。完整说明见[配置参考](docs/CONFIGURATION.zh-CN.md#monitor-cfg-配置与事件管理)。项目尚未完成实机—Hermes—飞书端到端验收。
 
 
 ## 架构
@@ -44,7 +62,7 @@ Kalico + Moonraker --LAN HTTP/WS--> Kalico Monitor (systemd + SQLite)
 
 ## 自定义 /kalico status 显示内容
 
-支持在 `bash install.sh --reconfigure` 的 **[12] 状态显示字段** 中按编号勾选内容，最终通过 **[11] 确认并保存**；**[13]** 可设置腔体温度传感器的 Moonraker 对象名。默认包含打印状态、文件名、打印进度、喷嘴温度、热床温度、腔体温度、已打印时间及预计剩余时间。
+在 `bash install.sh --reconfigure` 或 `kalico-monitor config` 的「状态显示字段」中勾选内容及设置腔体温度对象；最后通过「预览并确认配置」保存。默认包含打印状态、文件名、打印进度、喷嘴温度、热床温度、腔体温度、已打印时间及预计剩余时间。
 
 配置文件示例：
 
@@ -87,7 +105,7 @@ bash install.sh --check
 bash install.sh --reconfigure
 ```
 
-向导读取当前 `monitor.env`，展示已有值并允许逐项修改 Moonraker 地址、打印机名称、API Key、喷嘴力开关、报告周期、停滞检测、断线阈值、事件路由及可选聊天限制。也可以只更改 `klippy_shutdown` / `filament_jam_confirmed` 的 `direct/agent/both` 模式，其他事件规则会保留。按回车保留原值，选择取消不会修改文件；提交后自动备份、同步 Hermes 路由及重启服务，并重新测试连通性。修改飞书与大模型本身仍由 Hermes 负责。详见 [Linux 安装与重配置](docs/ONE_CLICK_INSTALL.zh-CN.md)。
+向导读取当前 `monitor.env`，展示已有值并允许逐项修改 Moonraker 地址、打印机名称、API Key、报告周期、停滞检测、断线阈值、事件路由及可选聊天限制。也可以只更改 `klippy_shutdown` / `filament_jam_confirmed` 的 `direct/agent/both` 模式，其他事件规则会保留。按回车保留原值，选择取消不会修改文件；提交后自动备份、同步 Hermes 路由及重启服务，并重新测试连通性。修改飞书与大模型本身仍由 Hermes 负责。详见 [Linux 安装与重配置](docs/ONE_CLICK_INSTALL.zh-CN.md)。
 
 ## 手动安装（Linux）
 
@@ -98,7 +116,7 @@ bash scripts/setup-user-service.sh
 .venv/bin/kalico-monitor config
 ```
 
-填写 `MOONRAKER_URL`、`HERMES_WEBHOOK_SECRET`、`KALICO_MONITOR_DB` 等。`KALICO_ALLOWED_CHAT_IDS` 是可选的额外限制；入站权限由 Hermes 负责。需要 AI 分析时，在向导菜单 **8** 设置 Agent Webhook 地址与事件模式。将 [Webhook 示例](docs/hermes-webhook.example.yaml) 合并进 `~/.hermes/config.yaml`（**不要覆盖原配置**），配置相同 Secret 和目标飞书群 ID。
+填写 `MOONRAKER_URL`、`HERMES_WEBHOOK_SECRET`、`KALICO_MONITOR_DB` 等。`KALICO_ALLOWED_CHAT_IDS` 是可选的额外限制；入站权限由 Hermes 负责。需要 AI 分析时，在「Hermes 与通知目标」设置 Agent Webhook 地址，在「事件管理与路由」设置通知模式。将 [Webhook 示例](docs/hermes-webhook.example.yaml) 合并进 `~/.hermes/config.yaml`（**不要覆盖原配置**），配置相同 Secret 和目标飞书群 ID。
 
 ```bash
 hermes plugins install "file://$PWD" --enable
@@ -142,7 +160,7 @@ Monitor 通过 `filament_force.events` 获取结构化诊断事件；旧 `nozzle
 
 ## 升级与事件路由
 
-原 PR #7（交互配置向导）与 PR #8（Hermes 权限及双路事件路由）均已合并。既有部署升级时运行 `git pull`，再执行 `.venv/bin/python -m pip install -e .` 和 `.venv/bin/kalico-monitor config` 检查新增字段。配置保存后重启 Monitor；如 Hermes 配置有变更，还需按 Hermes 部署方式重载 Gateway。默认所有事件均为 `direct`，不会因升级自动调用 LLM。
+原 PR #7（交互配置向导）与 PR #8（Hermes 权限及双路事件路由）均已合并。既有部署升级时运行 `git pull`，再执行 `.venv/bin/python -m pip install -e .` 和 `.venv/bin/kalico-monitor config` 检查新增字段。配置保存后重启 Monitor；如 Hermes 配置有变更，还需按 Hermes 部署方式重载 Gateway。内置事件继承默认策略，已知原生通知默认关闭；默认策略为 `direct` 时不会自动调用 LLM。
 
 事件模式说明、幂等机制、旧 SQLite 兼容和风险边界见 [事件路由](docs/EVENT_ROUTING.zh-CN.md)。GitHub CI 已覆盖 Python 3.10、3.12 与 Ruff；**尚未完成真实飞书和 Hermes 端到端验收**。
 

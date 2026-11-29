@@ -122,7 +122,7 @@ def test_reconfigure_can_clear_explicit_feishu_group():
     values = defaults()
     values["HERMES_WEBHOOK_SECRET"] = "s" * 64
     values["KALICO_DIRECT_CHAT_ID"] = "oc_previous"
-    answers = iter(["15", "-", "11", "y"])
+    answers = iter(["hermes", "KALICO_DIRECT_CHAT_ID", "-", "back", "save", "y"])
     changes = bootstrap.reconfigure_menu(
         values, ask=lambda _="": next(answers), out=lambda _: None
     )
@@ -189,7 +189,7 @@ def test_standalone_wizard_clears_chat_id_in_both_files(tmp_path):
     values["HERMES_WEBHOOK_SECRET"] = "x" * 64
     values["KALICO_DIRECT_CHAT_ID"] = "oc_previous"
     save_local_config(env, values)
-    answers = iter(["10", "-", "", "7", "y"])
+    answers = iter(["hermes", "KALICO_DIRECT_CHAT_ID", "-", "back", "save", "y"])
     assert wizard(env, ask=lambda _="": next(answers), out=lambda _: None)
     assert read_env(env)["KALICO_DIRECT_CHAT_ID"] == ""
     assert read_cfg(tmp_path / "monitor.cfg")["KALICO_DIRECT_CHAT_ID"] == ""

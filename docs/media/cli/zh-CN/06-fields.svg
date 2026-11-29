@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 397" role="img" aria-label="字段勾选">
+<rect width="1040" height="397" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">状态显示字段</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">/kalico status 显示字段</text>
+<text x="30" y="136" fill="#2dd4bf" xml:space="preserve">? /kalico status 显示字段  Space 切换 / Enter 确认</text>
+<text x="30" y="160" fill="#e2e8f0" xml:space="preserve">  ● 打印状态 (state)</text>
+<text x="30" y="184" fill="#e2e8f0" xml:space="preserve">  ● 当前文件 (file)</text>
+<text x="30" y="208" fill="#e2e8f0" xml:space="preserve">  ● 打印进度 (progress)</text>
+<text x="30" y="232" fill="#e2e8f0" xml:space="preserve">  ● 喷嘴温度 (nozzle)</text>
+<text x="30" y="256" fill="#e2e8f0" xml:space="preserve">  ● 热床温度 (bed)</text>
+<text x="30" y="280" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ ○ 腔体温度 (chamber)</text>
+<text x="30" y="304" fill="#e2e8f0" xml:space="preserve">  ● 已打印时间 (elapsed)</text>
+<text x="30" y="328" fill="#e2e8f0" xml:space="preserve">  ● 预计剩余时间 (remaining)</text>
+<path d="M20 361H1020" stroke="#334155"/><text x="30" y="382" font-size="13" fill="#94a3b8">源码对应的界面示意 · 模拟数据 · 非实机截图</text>
+</g></svg>

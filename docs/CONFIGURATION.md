@@ -1,5 +1,10 @@
 # Configuration
 
+> See the [illustrated configuration center guide](CLI_UX.md) for staged event routing, numeric rules and Direct message templates. The legacy force switch remains in CFG but is hidden in the menu.
+
+![Configuration center](media/cli/en/01-config-center.svg)
+
+
 English | [简体中文](CONFIGURATION.zh-CN.md) · [Home](../README.md)
 
 Use the standalone monitor.cfg alongside monitor.env. CFG business values override ENV; secrets/API keys and webhook endpoints remain in ENV. The wizard preserves validated extension sections.

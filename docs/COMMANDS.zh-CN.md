@@ -26,3 +26,20 @@
 Hermes 零 LLM 命令： `/kalico status`, `temp`, `force`, `alerts`, `health`, `help`.
 
 force 查询 filament_force；观察命令仅订阅基础对象，模拟通知不制造真实故障。无打印动作命令。
+
+
+## 终端输出与诊断
+
+| 命令 | 用途 |
+|---|---|
+| `config --lang en` | 英文交互配置 |
+| `doctor` | 只读综合诊断（不发送通知） |
+| `doctor --offline` | 跳过实时 HTTP/WebSocket 检查 |
+| `doctor --format json` | 结构化诊断结果 |
+| `events --format table --lang zh` | 事件注册目录表格 |
+| `handlers --format json` | Handler 结构化列表 |
+| `incidents list --format table` | 故障关联表格 |
+| `dead-letters list --format json` | 死信结构化列表 |
+| `storage status --format plain` | 存储健康旧格式 |
+
+列表支持 auto/plain/json/table；重定向时 auto 保留旧输出，详情/发现/watch 仍为 JSON。Doctor 遇 FAIL 返回 2，否则 0（WARN 并不代表验证通过）。详见[图文操作手册](CLI_UX.zh-CN.md)。

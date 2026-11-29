@@ -5,8 +5,10 @@ import argparse
 import json
 import urllib.request
 
+from .cli_locale import event_description, tr
+from .cli_output import add_options, dump, records, table, use_table
 from .custom_config import load_sections
-from .discovery import DiscoverySettings, read_catalog
+from .discovery import availability_label, catalog_for_config
 from .discovery import entries as discovered_entries
 from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition, metadata
 from .handlers import agent_url
@@ -24,14 +26,14 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--info")
     parser.add_argument("--watch", action="store_true", help="observe Moonraker notifications")
     parser.add_argument("--file", type=type(default_path()), default=default_path())
+    add_options(parser)
     args = parser.parse_args(argv)
+    lang = args.lang
     values = read_env(args.file.expanduser())
     path = cfg_path(args.file.expanduser())
     message_fields, custom_rules, handlers, _, templates = load_sections(path)
-    catalog = read_catalog(values['KALICO_MONITOR_DB'], values['KALICO_PRINTER_NAME'])
+    catalog, dynamic_default = catalog_for_config(values)
     dynamic = discovered_entries(catalog)
-    discovery = DiscoverySettings.parse({key.removeprefix('KALICO_DISCOVERY_').lower(): value
-        for key, value in values.items() if key.startswith('KALICO_DISCOVERY_')})
     if args.command == "handlers":
         if args.watch or args.native or args.source:
             parser.error("invalid handler filter")
@@ -39,15 +41,28 @@ def main(argv: list[str]) -> None:
             handler = handlers.handlers.get(args.info)
             if not handler:
                 parser.error("unknown handler")
-            print(json.dumps({"name": handler.name, "skills": handler.skills,
-                              "route": handler.route, "prompt": handler.prompt},
-                             ensure_ascii=False, indent=2))
+            detail = {"name": handler.name, "skills": handler.skills,
+                      "route": handler.route, "prompt": handler.prompt}
+            if args.format == "table":
+                table("HANDLER DETAIL", ["Field", "Value"], list(detail.items()), lang=lang)
+            else:
+                dump(detail)
         else:
+            rows = [{"name": h.name, "route": h.route,
+                     "events": [k for k, n in handlers.bindings.items() if n == h.name]}
+                    for h in handlers.handlers.values()]
+            if args.format == "json":
+                dump(rows)
+                return
+            if use_table(args.format):
+                records(rows, "table", title="AGENT HANDLERS",
+                        columns=["name", "route", "events"], lang=lang)
+                return
             for handler in handlers.handlers.values():
                 bound = [kind for kind, name in handlers.bindings.items() if name == handler.name]
                 print(f"{handler.name:24} {handler.route}  {','.join(bound) or 'unbound'}")
             if not handlers.handlers:
-                print("未定义 Handler；Agent 使用默认分析路由")
+                print(tr("未定义 Handler；Agent 使用默认分析路由", lang))
         return
     if (args.source or args.native or args.info) and (args.command != "events" or args.watch):
         parser.error("event filters require events without --watch")
@@ -67,17 +82,18 @@ def main(argv: list[str]) -> None:
         values = validate_all(values)
         modes = parse_modes(values["KALICO_EVENT_MODES"])
         for name in dynamic:
-            modes.setdefault(name, discovery.default_mode)
+            modes.setdefault(name, dynamic_default)
         for rule in custom_rules:
             if rule.name not in modes:
                 modes[rule.name] = rule.mode
         routes = routes_for(args.kind, modes)
         if not routes:
-            print("事件已关闭，不发送测试通知")
+            print(tr("事件已关闭，不发送测试通知", lang))
             return
         alert = {"id": "test-" + uuid.uuid4().hex, "kind": args.kind, "severity": "info",
-                 "filename": "TEST", "detail": "模拟通知：非真实打印事件", "created": time.time(),
-                 "origin": json.dumps(metadata(args.kind, entry=entry))}
+                 "filename": "TEST", "detail": "模拟通知：非真实打印事件", "created": time.time()}
+        if args.kind in dynamic:
+            alert["origin"] = json.dumps(metadata(args.kind, entry=entry))
         async def send():
             async with aiohttp.ClientSession(trust_env=False) as session:
                 for route in routes:
@@ -119,7 +135,7 @@ def main(argv: list[str]) -> None:
     if args.command == "events":
         modes = parse_modes(values["KALICO_EVENT_MODES"])
         for name in dynamic:
-            modes.setdefault(name, discovery.default_mode)
+            modes.setdefault(name, dynamic_default)
         for rule in custom_rules:
             modes.setdefault(rule.name, rule.mode)
         entries = {**REGISTRY, **{r.name: definition(r.name, custom_rules) for r in custom_rules}, **dynamic}
@@ -128,11 +144,16 @@ def main(argv: list[str]) -> None:
             if not entry:
                 parser.error("unknown event")
             handler = handlers.for_event(entry.kind)
-            print(json.dumps({**vars(entry), "available": catalog.get(entry.kind, {}).get("available"),
-                              "dynamic": entry.kind in dynamic, "mode": mode_for(entry.kind, modes),
-                              "handler": handler.name if handler else None},
-                             ensure_ascii=False, indent=2))
+            detail = {**vars(entry), "mode": mode_for(entry.kind, modes),
+                      "handler": handler.name if handler else None}
+            if entry.kind in dynamic:
+                detail.update(dynamic=True, available=catalog[entry.kind].get("available"))
+            if args.format == "table":
+                table("EVENT DETAIL", ["Field", "Value"], list(detail.items()), lang=lang)
+            else:
+                dump(detail)
             return
+        rows = []
         for source in SOURCE_TYPES:
             if args.source and source != args.source:
                 continue
@@ -140,17 +161,36 @@ def main(argv: list[str]) -> None:
                         and (not args.native or entry.kind in NATIVE or entry.native_method is not None)]
             if not selected:
                 continue
-            print(f"[{source}]")
+            if args.format != "json" and not use_table(args.format):
+                print(f"[{source}]")
             for entry in selected:
                 mode = mode_for(entry.kind, modes) if entry.forwardable else "catalog"
-                state = ""
+                rows.append({"kind": entry.kind, "source": source, "mode": mode,
+                             "severity": entry.severity, "description": entry.description})
+                suffix = ""
                 if entry.kind in dynamic:
-                    available = catalog[entry.kind].get("available")
-                    state = " [动态/" + ({True: "已观察", False: "不可用", None: "未确认"}.get(available, "未确认")) + "]"
-                print(f"{entry.kind:34} {mode:7} {entry.description}{state}")
+                    rows[-1].update(dynamic=True, available=catalog[entry.kind].get("available"))
+                    suffix = f" [{tr('动态', lang)}/{availability_label(catalog[entry.kind], lang)}]"
+                if args.format != "json" and not use_table(args.format):
+                    print(f"{entry.kind:34} {mode:7} {event_description(entry, lang)}{suffix}")
         if not args.native and not args.source:
             for name in sorted(modes.keys() - entries.keys() - {"default"}):
-                print(f"{name:34} {modes[name]:7} 未注册，仅配置路由")
+                rows.append({"kind": name, "source": "unregistered", "mode": modes[name],
+                             "severity": None, "description": "未注册，仅配置路由"})
+                if args.format != "json" and not use_table(args.format):
+                    print(f"{name:34} {modes[name]:7} " + tr("未注册，仅配置路由", lang))
+        if args.format == "json":
+            dump(rows)
+        elif use_table(args.format):
+            columns = [tr(x, lang) for x in ("来源", "事件", "策略", "等级", "描述")]
+            data = [[row["source"], row["kind"], row["mode"], row["severity"],
+                     event_description(entries[row["kind"]], lang) if row["kind"] in entries
+                     else tr(row["description"], lang)] for row in rows]
+            if any(row.get("dynamic") for row in rows):
+                columns.append(tr("动态状态", lang))
+                for cells, row in zip(data, rows):
+                    cells.append(availability_label(catalog[row["kind"]], lang) if row.get("dynamic") else "—")
+            table("EVENT REGISTRY", columns, data, lang=lang)
         return
     url = values["MOONRAKER_URL"].rstrip("/") + "/printer/objects/list"
     key = values["MOONRAKER_API_KEY"]

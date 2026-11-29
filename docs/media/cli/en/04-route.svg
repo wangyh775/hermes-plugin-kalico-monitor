@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 397" role="img" aria-label="Event search and route">
+<rect width="1040" height="397" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor config</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">filament_jam_confirmed</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">Confirmed jam | klipper_extension | critical</text>
+<text x="30" y="136" fill="#2dd4bf" xml:space="preserve">? Notification mode  ↑ ↓ / Enter</text>
+<text x="30" y="160" fill="#e2e8f0" xml:space="preserve">  Inherit event default</text>
+<text x="30" y="184" fill="#e2e8f0" xml:space="preserve">  Off — no notification</text>
+<text x="30" y="208" fill="#2dd4bf" font-weight="bold" xml:space="preserve">❯ Direct — no LLM</text>
+<text x="30" y="232" fill="#e2e8f0" xml:space="preserve">  Agent — model analysis</text>
+<text x="30" y="256" fill="#e2e8f0" xml:space="preserve">  Both — two routes</text>
+<text x="30" y="280" fill="#e2e8f0" xml:space="preserve">  Back</text>
+<text x="30" y="304" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="328" fill="#e2e8f0" xml:space="preserve">After selection: Confirm event changes → Review &amp; confirm configuration</text>
+<path d="M20 361H1020" stroke="#334155"/><text x="30" y="382" font-size="13" fill="#94a3b8">Source-aligned illustration · sample data · not a live screenshot</text>
+</g></svg>

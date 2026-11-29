@@ -20,12 +20,12 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from .custom_config import load_sections
+from .config_transaction import assert_current, check_paths, restore_touched, snapshot
+from .config_transaction import restore as restore  # Backwards-compatible helper.
 from .handlers import sync_routes
 from .notifier import make_request
 from .policy import parse_modes
-from .setup import LABELS, PLACEHOLDERS, masked, read_env, save_env, validate_all, validate_field
-from .status_fields import FIELD_LABELS, parse_fields
+from .setup import PLACEHOLDERS, read_env, save_env, validate_all, validate_field
 
 DIRECT_PROMPT = """【Kalico Monitor 告警】
 {message}"""
@@ -184,8 +184,16 @@ def backup(path: Path) -> Path | None:
         raise ValueError(f"Refusing to overwrite symlink: {path}")
     dest = path.with_name(path.name + ".bak." + time.strftime("%Y%m%d-%H%M%S") +
                           "." + secrets.token_hex(3))
-    shutil.copy2(path, dest)
-    dest.chmod(0o600)
+    # Open exclusively with private permissions before copying credentials.
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream, path.open("rb") as source:
+            shutil.copyfileobj(source, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except (Exception, KeyboardInterrupt):
+        dest.unlink(missing_ok=True)
+        raise
     return dest
 
 
@@ -200,23 +208,6 @@ def atomic_write_yaml(path: Path, data: dict) -> None:
             os.fsync(stream.fileno())
         os.replace(name, path)
         path.chmod(0o600)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
-
-
-def restore(path: Path, original: bytes | None) -> None:
-    if original is None:
-        path.unlink(missing_ok=True)
-        return
-    fd, name = tempfile.mkstemp(prefix=".kalico-restore-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            os.fchmod(stream.fileno(), 0o600)
-            stream.write(original)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -335,7 +326,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
               *, manage_service: bool = True, test_connections: bool = True,
               overrides: dict[str, str] | None = None,
               install_plugin: bool = True, enable_plugin: bool = False,
-              verification_warnings: list[str] | None = None) -> list[Path]:
+              verification_warnings: list[str] | None = None,
+              extensions: str | None = None, expected=None) -> list[Path]:
     if platform.system() != "Linux":
         raise RuntimeError("One-click systemd installer currently supports Linux only")
     if mode not in MODES:
@@ -344,7 +336,15 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
         raise RuntimeError("Hermes CLI is not in PATH. Install and configure Hermes first.")
     if not shutil.which("systemctl") and manage_service:
         raise RuntimeError("systemd user instance is required")
-    # Validate before any filesystem modification.
+    # Validate distinct paths and snapshot before reading any configuration.
+    from .monitor_cfg import cfg_path, save_cfg, validated_content
+    monitor_cfg = cfg_path(env_path)
+    unit = Path.home() / ".config/systemd/user/kalico-monitor.service"
+    all_targets = [env_path, monitor_cfg, config_path] + ([unit] if manage_service else [])
+    check_paths(all_targets)
+    originals = {p: snapshot(p) for p in all_targets}
+    if expected is not None:
+        assert_current(expected)
     previous = read_env(env_path)
     previous["KALICO_PRINTER_NAME"] = printer
     previous["MOONRAKER_URL"] = moonraker_url
@@ -388,9 +388,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
                     route.pop("deliver_extra", None)
         extra = route.get("deliver_extra") or {}
         previous[key] = str(extra.get("chat_id", ""))
-    from .monitor_cfg import cfg_path, save_cfg
-    monitor_cfg = cfg_path(env_path)
-    _, rules, handlers, _, _ = load_sections(monitor_cfg)
+    # Webhook URLs are derived below, so validate the extension candidate separately.
+    _, (_, rules, handlers, _, _) = validated_content(monitor_cfg, previous, extensions)
     sync_routes(config["platforms"]["webhook"]["extra"]["routes"], handlers, raw)
     after_stream = io.StringIO()
     yaml_editor().dump(config, after_stream)
@@ -406,19 +405,14 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
     validate_all(previous)
     if test_connections:
         check_moonraker(moonraker_url, previous.get("MOONRAKER_API_KEY", ""))
-    unit = Path.home() / ".config/systemd/user/kalico-monitor.service"
     if any(" " in str(p) or "\n" in str(p) for p in (root, env_path, unit)):
         raise ValueError("systemd paths must not contain whitespace")
     target_unit = service_text(root, env_path) if manage_service else ""
     unit_changed = manage_service and (
         not unit.is_file() or unit.read_text(encoding="utf-8") != target_unit
     )
-    targets = ([config_path] if hermes_changed else []) + [env_path, monitor_cfg] + (
+    targets = ([config_path] if hermes_changed or install_plugin or enable_plugin else []) + [env_path, monitor_cfg] + (
         [unit] if unit_changed else [])
-    for target in targets:
-        if target.is_symlink():
-            raise ValueError(f"Refusing to update symbolic link: {target}")
-    originals = {p: p.read_bytes() if p.exists() else None for p in targets}
     backups: list[Path] = []
     touched: list[Path] = []
     gateway_restarted = False
@@ -433,25 +427,43 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             ["systemctl", "--user", "is-active", "--quiet", "kalico-monitor"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             check=False).returncode == 0)
+    assert_current(originals)
+    if expected is not None:
+        assert_current(expected)
     try:
         for path in targets:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             snap = backup(path)
             if snap:
                 backups.append(snap)
+        assert_current(originals)
+        if expected is not None:
+            assert_current(expected)
         if hermes_changed:
-            atomic_write_yaml(config_path, config)
             touched.append(config_path)
-        save_env(env_path, previous)
+            atomic_write_yaml(config_path, config)
         touched.append(env_path)
-        save_cfg(monitor_cfg, previous)
+        save_env(env_path, previous)
         touched.append(monitor_cfg)
+        if extensions is None:
+            save_cfg(monitor_cfg, previous)
+        else:
+            save_cfg(monitor_cfg, previous, extensions=extensions)
         if unit_changed:
-            fd, temp = tempfile.mkstemp(prefix=".kalico-service-", dir=unit.parent)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(target_unit)
-            os.replace(temp, unit)
             touched.append(unit)
+            fd, temp = tempfile.mkstemp(prefix=".kalico-service-", dir=unit.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(target_unit)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp, unit)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
+        if install_plugin or enable_plugin:
+            if config_path not in touched:
+                touched.append(config_path)
         if install_plugin:
             # Preserve Hermes's security scan and interactive consent prompts;
             # NEVER automatically bypass a CAUTION / BLOCKED verdict.
@@ -485,9 +497,8 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
             else:
                 for warning in warnings:
                     print(f"警告：{warning}。保留已安装的 Kalico Monitor 服务和配置。")
-    except Exception:
-        for path in reversed(touched):
-            restore(path, originals[path])
+    except (Exception, KeyboardInterrupt) as exc:
+        failures = restore_touched(touched, originals)
         if manage_service and (unit in touched or env_path in touched):
             # Restore unit files in systemd before any stop/disable action.
             # This also avoids the "unit changed on disk" warning in rollback.
@@ -506,158 +517,32 @@ def configure(root: Path, hermes_home: Path, moonraker_url: str, printer: str,
                 restart_gateway()
             except (subprocess.SubprocessError, OSError) as rollback_error:
                 print(f"警告：Hermes 恢复重启失败：{type(rollback_error).__name__}")
+        if failures:
+            raise RuntimeError("Configuration rollback incomplete: " +
+                               ", ".join(str(p) for p in failures)) from exc
         # The Hermes plugin installation and a sent notification remain external
         # side-effects and cannot be undone by restoring configuration files.
         raise
     return backups
 
 
-EDITABLE = (
-    "MOONRAKER_URL", "KALICO_PRINTER_NAME", "MOONRAKER_API_KEY",
-    "KALICO_WATCH_NOZZLE_FORCE", "KALICO_PROGRESS_REPORT_MINUTES",
-    "KALICO_STALL_MINUTES", "KALICO_DISCONNECT_SECONDS",
-    "KALICO_EVENT_MODES", "KALICO_ALLOWED_CHAT_IDS",
-    "KALICO_STATUS_FIELDS", "KALICO_CHAMBER_OBJECT",
-    "KALICO_DIRECT_CHAT_ID", "KALICO_AGENT_CHAT_ID",
-)
-
-
-def select_status_fields(current: str, ask=input, out=print) -> str:
-    """Toggle status fields interactively; no changes until confirmed."""
-    selected = list(parse_fields(current))
-    keys = list(FIELD_LABELS)
-    while True:
-        out("\n/kalico status 显示字段（输入编号切换）")
-        for index, key in enumerate(keys, 1):
-            marker = "x" if key in selected else " "
-            out(f"[{index}] [{marker}] {FIELD_LABELS[key]} ({key})")
-        out("[s] 保存选择  [0] 取消")
-        choice = ask("选择：").strip().lower()
-        if choice == "0":
-            return current
-        if choice == "s":
-            if not selected:
-                out("至少选择一个显示字段。")
-                continue
-            return validate_field("KALICO_STATUS_FIELDS", ",".join(selected))
-        if choice.isdecimal() and 1 <= int(choice) <= len(keys):
-            key = keys[int(choice) - 1]
-            if key in selected:
-                selected.remove(key)
-            else:
-                selected.append(key)
-            selected.sort(key=keys.index)
-        else:
-            out("无效选项。")
-
-
 def reconfigure_menu(values: dict[str, str], ask=input, out=print,
-                     secret_ask=None) -> dict[str, str] | None:
-    """Stage changes; cancel or declined confirmation never writes to disk."""
-    if secret_ask is None:
-        import getpass
-        secret_ask = getpass.getpass
-    pending = dict(values)
-    while True:
-        out("\nKalico Monitor 现有配置（回车保留原值）")
-        for index, key in enumerate(EDITABLE[:9], 1):
-            out(f"[{index}] {LABELS[key]}: {masked(key, pending.get(key, ''))}")
-        out("[10] 关键故障策略（direct / agent / both）")
-        out("[12] /kalico status 选择显示字段  [14] 逐事件通知策略")
-        out(f"[13] 腔体温度对象：{masked('KALICO_CHAMBER_OBJECT', pending.get('KALICO_CHAMBER_OBJECT', ''))}")
-        out("[15] 直推飞书会话 ID  [16] 分析飞书会话 ID")
-        out("[11] 确认并保存   [0] 取消")
-        choice = ask("请选择：").strip()
-        if choice == "0":
-            return None
-        if choice == "12":
-            pending["KALICO_STATUS_FIELDS"] = select_status_fields(
-                pending["KALICO_STATUS_FIELDS"], ask, out)
-            continue
-        if choice == "13":
-            raw = ask("腔体温度对象（回车保留，- 为自动发现）：").strip()
-            if raw:
-                try:
-                    pending["KALICO_CHAMBER_OBJECT"] = validate_field(
-                        "KALICO_CHAMBER_OBJECT", "" if raw == "-" else raw)
-                except ValueError as exc:
-                    out(f"输入无效：{exc}")
-            continue
-        if choice in {"15", "16"}:
-            key = "KALICO_DIRECT_CHAT_ID" if choice == "15" else "KALICO_AGENT_CHAT_ID"
-            raw = ask(f"{LABELS[key]} [{pending.get(key, '')}]"
-                      "（回车保留，- 清空并继承 Hermes 默认群）：").strip()
-            if raw:
-                try:
-                    pending[key] = validate_field(key, "" if raw == "-" else raw)
-                except ValueError as exc:
-                    out(str(exc))
-            continue
-        if choice == "14":
-            from .monitor_cfg import edit_events_for_config
-            pending["KALICO_EVENT_MODES"] = edit_events_for_config(pending, ask, out)
-            continue
-        if choice == "10":
-            mode = ask("关键故障模式 [direct/agent/both]：").strip()
-            if mode not in MODES:
-                out("模式无效。")
-                continue
-            raw = {}
-            for pair in filter(None, (x.strip() for x in pending["KALICO_EVENT_MODES"].split(","))):
-                kind, old_mode = (x.strip() for x in pair.split("=", 1))
-                raw[kind] = old_mode
-            raw["klippy_shutdown"] = mode
-            raw["filament_jam_confirmed"] = mode
-            pending["KALICO_EVENT_MODES"] = ",".join(
-                f"{key}={value}" for key, value in raw.items())
-            continue
-        if choice == "11":
-            # Existing/manual configurations may lack a signing key. The
-            # wizard does not expose this field, so repair it before full
-            # validation instead of making the confirmation menu unusable.
-            if secret_needs_generation(pending.get("HERMES_WEBHOOK_SECRET", "")):
-                pending["HERMES_WEBHOOK_SECRET"] = secrets.token_hex(32)
-                out("未检测到有效的 Hermes Webhook 密钥；保存时将自动生成并同步。")
-            try:
-                validate_all(pending)
-            except ValueError as exc:
-                out(f"配置校验失败：{exc}")
-                continue
-            changed = {key: pending[key] for key in EDITABLE
-                       if pending[key] != values.get(key)}
-            if pending["HERMES_WEBHOOK_SECRET"] != values.get("HERMES_WEBHOOK_SECRET"):
-                changed["HERMES_WEBHOOK_SECRET"] = pending["HERMES_WEBHOOK_SECRET"]
-            if not changed:
-                out("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
-                return {}
-            out("即将应用：")
-            for key in changed:
-                if key == "HERMES_WEBHOOK_SECRET":
-                    out("  Hermes Webhook 密钥：自动生成并同步（不显示明文）")
-                else:
-                    out(f"  {LABELS[key]}: {masked(key, values.get(key, ''))} -> "
-                        f"{masked(key, changed[key])}")
-            if ask("确认备份并应用？[y/N]：").strip().lower() in {"y", "yes"}:
-                return changed
-            out("没有写入，继续编辑。")
-            continue
-        if not choice.isdecimal() or not 1 <= int(choice) <= 9:
-            out("无效选项。")
-            continue
-        key = EDITABLE[int(choice) - 1]
-        raw = (secret_ask("输入新密钥（回车保留，- 清除）：")
-               if key == "MOONRAKER_API_KEY"
-               else ask(f"{LABELS[key]} 新值（回车保留，- 清空）："))
-        if not raw.strip():
-            continue
-        try:
-            pending[key] = validate_field(key, "" if raw.strip() == "-" else raw.strip())
-        except ValueError as exc:
-            out(f"输入无效：{exc}")
+                     secret_ask=None, *, rules=(), draft=None, path=None,
+                     hermes_home=None) -> dict[str, str] | None:
+    from .config_ui import configure_session
+    from .terminal_ui import Terminal
+
+    try:
+        return configure_session(values, Terminal(ask, out, secret_ask), apply=True, rules=rules,
+                                 draft=draft, path=path, hermes_home=hermes_home)
+    except (EOFError, KeyboardInterrupt):
+        out("\n已取消；未修改配置。")
+        return None
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Kalico Monitor + Hermes Linux one-click setup")
+    parser.add_argument("--lang", choices=("zh", "en"), default=None)
     parser.add_argument("--moonraker-url", default="")
     parser.add_argument("--printer", default="PEEK-01")
     parser.add_argument("--mode", choices=sorted(MODES), default="both")
@@ -669,16 +554,26 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reconfigure", action="store_true",
                         help="Interactively update the existing installation")
     args = parser.parse_args(argv)
+    if args.lang:
+        os.environ["KALICO_MONITOR_LANG"] = args.lang
+    from .cli_locale import tr
+
     root = Path(__file__).resolve().parents[1]
     hermes_home = args.hermes_home.expanduser().resolve()
     config_path = hermes_home / "config.yaml"
-    env_path = args.env_file.expanduser().resolve()
+    env_path = args.env_file.expanduser().absolute()
     overrides = None
+    draft = None
     if args.reconfigure:
         if not env_path.is_file():
             parser.error("尚未找到安装配置，请先运行 bash install.sh")
+        from .extension_ui import ExtensionDraft
+        from .monitor_cfg import cfg_path
+
+        draft = ExtensionDraft(cfg_path(env_path), env_path=env_path)
         current = read_env(env_path)
-        overrides = reconfigure_menu(current)
+        draft.assert_unchanged()
+        overrides = reconfigure_menu(current, draft=draft, path=env_path, hermes_home=hermes_home)
         if overrides is None:
             print("已取消；未修改配置和插件。")
             return
@@ -696,7 +591,7 @@ def main(argv: list[str] | None = None) -> None:
             "或回车使用 Hermes 默认路由：").strip()
     print("将安全备份现有 Hermes / Monitor / systemd 配置并注册 Kalico 路由。")
     print(f"打印机 {args.printer} | Moonraker {moonraker} | 关键故障模式 {args.mode}")
-    if input("确认执行安装？[y/N]：").strip().lower() not in ("y", "yes"):
+    if input(tr("确认执行安装？[y/N]：")).strip().lower() not in ("y", "yes"):
         print("已取消，未修改任何配置。")
         return
     # The local Monitor may run even if the Hermes command plugin was never
@@ -708,41 +603,36 @@ def main(argv: list[str] | None = None) -> None:
         print("Hermes 尚未安装 kalico-monitor 插件，将在确认后调用原生安装向导。")
     elif enable_plugin:
         print(f"Hermes 插件状态为 {plugin_before}；启用它需要您的额外确认。")
-        if input("是否启用 kalico-monitor？[y/N]：").strip().lower() not in {"y", "yes"}:
+        if input(tr("是否启用 kalico-monitor？[y/N]：")).strip().lower() not in {"y", "yes"}:
             parser.exit(2, "插件尚未启用；配置未修改。\\n")
     else:
         print("Hermes 插件已存在并在配置中启用，跳过重复安装。")
-    if args.reconfigure and not overrides and not install_plugin and not enable_plugin:
+    if (args.reconfigure and not overrides and not install_plugin and not enable_plugin
+            and not (draft and draft.changed)):
         print("当前配置没有变更，Hermes 插件也已启用，无需重复部署。")
         return
 
     verification_warnings: list[str] = []
     try:
+        if draft:
+            draft.assert_unchanged()
         backups = configure(root, hermes_home, moonraker, args.printer, args.mode,
                             args.chat_id, env_path, config_path,
                             manage_service=not args.no_service,
                             test_connections=not args.skip_checks,
                             overrides=overrides, install_plugin=install_plugin,
                             enable_plugin=enable_plugin,
-                            verification_warnings=verification_warnings)
+                            verification_warnings=verification_warnings,
+                            extensions=draft.text if draft and draft.changed else None,
+                            expected=draft.snapshots if draft else None)
+    except KeyboardInterrupt:
+        parser.exit(130, "Apply interrupted; rollback attempted. Check diagnostics.\n")
     except Exception as exc:
         parser.exit(1, f"安装或验证失败：{exc}\n配置已尽可能恢复；检查 Hermes 和 systemd 状态。\n")
-    print("重新配置已应用并完成服务同步。" if args.reconfigure else
-          "安装成功；已注册 Hermes 插件、Webhook，并启动 Monitor 服务。")
-    print("Hermes kalico-monitor 插件：文件存在、启用配置已验证。")
-    print("命令是否被运行中的 Gateway 加载，仍需在飞书实际测试 /kalico status。")
-    print("配置备份：" + (", ".join(str(p) for p in backups) if backups else "首次安装无旧文件"))
-    if args.skip_checks:
-        print("已跳过网络及飞书连通性检查；请手动验收。")
-    elif verification_warnings:
-        print("Moonraker 预检查已通过，Monitor 本地配置和服务已更新。")
-        print("外部通知链路未验证成功（不会因此回滚或禁用 Monitor）：")
-        for warning in verification_warnings:
-            print(f"  - {warning}")
-        print("建议检查 Hermes Gateway 和飞书投递；修复后可重试配置验证。")
-    else:
-        print("Moonraker HTTP、Hermes Webhook /health 和飞书测试通知均已通过。")
-    print("Agent 推理和真实打印事件仍需在部署环境中单独验收。")
+    from .terminal_ui import show_apply_result
+
+    show_apply_result(backups, verification_warnings, service_managed=not args.no_service,
+                      checks_run=not args.skip_checks)
 
     if not args.no_service:
         # Linger is account-wide: enable it only after a confirmed successful

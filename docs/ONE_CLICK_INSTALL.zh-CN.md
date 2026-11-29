@@ -49,9 +49,9 @@ hermes gateway status
 
 ## 再次运行交互向导
 
-已安装后使用 `bash install.sh --reconfigure`；也可以使用 `.venv/bin/python -m kalico_monitor.bootstrap --reconfigure`，无需重新注册 Hermes 插件。向导默认读取原有设置，修改时按回车保留，只有明确选择确认才应用；选择取消不会写入磁盘。支持逐项修改打印机 IP / 名称 / API Key、喷嘴力开关、进度报告、停滞与断连阈值、可选会话限制及事件策略。
+已安装后使用 `bash install.sh --reconfigure`；也可以使用 `.venv/bin/python -m kalico_monitor.bootstrap --reconfigure`，无需重新注册 Hermes 插件。向导默认读取原有设置，修改时按回车保留，只有明确选择确认才应用；选择取消不会写入磁盘。支持逐项修改打印机地址 / 名称 / API Key、进度报告、停滞与断连阈值、可选会话限制及事件策略。
 
-菜单 **10** 可直接调整两种关键故障的 `direct / agent / both`，不会覆盖打印完成、暂停等其他事件的独立配置。保存前展示脱敏变更摘要；保存时自动备份原配置，只更新必要字段；**仅在 Hermes 路由或插件确实变化时重启 Gateway**，普通 Moonraker 地址等本地配置修改不会重启 Hermes。Monitor 用户服务重新加载后会复测连接和测试通知。若校验或部署出错，尝试恢复原文件及服务；实际已发出的通知和插件外部副作用无法自动撤销。
+「事件管理与路由 → 关键故障快捷策略」可直接调整两种关键故障的 `direct / agent / both`，不会覆盖打印完成、暂停等其他事件的独立配置。保存前展示脱敏变更摘要；保存时自动备份原配置，只更新必要字段；**仅在 Hermes 路由或插件确实变化时重启 Gateway**，普通 Moonraker 地址等本地配置修改不会重启 Hermes。Monitor 用户服务重新加载后会复测连接和测试通知。若校验或部署出错，尝试恢复原文件及服务；实际已发出的通知和插件外部副作用无法自动撤销。
 
 `--reconfigure --skip-checks` 可跳过连通性验证，仅用于离线排查，不代表已成功投递。配置 Hermes 的飞书账户或大模型仍使用 Hermes 自身的管理工具。
 
@@ -148,3 +148,5 @@ systemctl --user restart kalico-monitor
 **以上仅更新 Monitor**：Hermes 插件是 `~/.hermes/plugins/kalico-monitor` 中的独立安装副本，`git pull` 不一定更新它。通过 `hermes plugins show kalico-monitor` 确认安装来源；如果是已跟踪的 Git 来源，可使用 `hermes plugins update kalico-monitor` 更新。对于 `file://` 本地安装来源，请确认 Hermes CLI 是否提供更新能力，必要时使用原生安装/更新流程重新同步本地源码（保留安全扫描与授权确认），随后运行 `hermes gateway restart --yes`。不要修改已安装副本作为主要开发工作流，也不要无条件使用 `--force` 跳过插件安全扫描。
 
 更新完成后运行 `bash install.sh --check` 并在飞书测试 `/kalico status`。如果自己有未提交的更改，先用 `git diff` 核对，再 `git commit` 到开发分支；不要直接 `git reset --hard`。需要合并远端变更时先解决 Git 冲突。
+
+新版统一配置中心及图示见[交互操作手册](CLI_UX.zh-CN.md)。旧受力订阅开关保留 CFG 兼容，不显示在新版菜单中。

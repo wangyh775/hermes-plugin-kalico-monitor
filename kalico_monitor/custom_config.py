@@ -111,9 +111,9 @@ def parse_field_list(value: str) -> tuple[str, ...]:
 def _parser(path: Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(interpolation=None, strict=True, delimiters=(":", "="))
     parser.optionxform = str
+    if path.is_symlink():
+        raise ValueError(f"拒绝读取符号链接形式的 Monitor CFG：{path}")
     if path.exists():
-        if path.is_symlink():
-            raise ValueError(f"拒绝读取符号链接形式的 Monitor CFG：{path}")
         try:
             with path.open(encoding="utf-8") as f:
                 parser.read_file(f)
@@ -136,6 +136,7 @@ def load_sections(path: Path, parser=None):
     templates = {}
     messages = {"default": DEFAULT_MESSAGE_FIELDS}
     rules: list[EventRule] = []
+    seen_messages = set()
     for section in parser.sections():
         if section in BASE_SECTIONS:
             continue
@@ -149,6 +150,9 @@ def load_sections(path: Path, parser=None):
             name = "default" if section == "message" else section[8:]
             if not NAME.fullmatch(name):
                 raise ValueError(f"消息模板名称无效：{section}")
+            if name in seen_messages:
+                raise ValueError(f"Duplicate message configuration: {name}")
+            seen_messages.add(name)
             options = dict(parser.items(section))
             if set(options) not in ({"fields"}, {"template"}):
                 raise ValueError(f"{section} 必须且只能设置 fields 或 template")
@@ -221,6 +225,11 @@ def preserved_extension_text(path: Path) -> str:
     """Preserve validated extensions when the interactive wizard rewrites CFG."""
     parser = _parser(path)
     load_sections(path, parser)
+    return extension_text(parser)
+
+
+def extension_text(parser: configparser.ConfigParser) -> str:
+    """Serialize extension sections, preserving multiline values."""
     lines: list[str] = []
     for section in parser.sections():
         if section in BASE_SECTIONS:

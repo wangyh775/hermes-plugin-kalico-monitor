@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 349" role="img" aria-label="综合诊断">
+<rect width="1040" height="349" rx="12" fill="#10151e"/>
+<path d="M0 38H1040" stroke="#334155"/><circle cx="22" cy="19" r="5" fill="#ef4444"/><circle cx="40" cy="19" r="5" fill="#eab308"/><circle cx="58" cy="19" r="5" fill="#22c55e"/>
+<text x="520" y="24" text-anchor="middle" font-family="monospace" font-size="15" fill="#94a3b8">kalico-monitor doctor --offline</text>
+<g font-family="'Noto Sans Mono CJK SC','Noto Sans CJK SC','Microsoft YaHei',Consolas,monospace" font-size="16">
+<rect x="20" y="50" width="1000" height="57" rx="6" fill="none" stroke="#2dd4bf"/>
+<text x="32" y="73" font-size="18" font-weight="bold" fill="#2dd4bf">KALICO MONITOR / Diagnostics</text>
+<text x="32" y="94" fill="#94a3b8" font-size="15">已保存配置 · 示例诊断摘录</text>
+<text x="30" y="136" fill="#e2e8f0" xml:space="preserve">状态     检查项                     详细信息</text>
+<text x="30" y="160" fill="#22c55e" xml:space="preserve">PASS     Monitor 配置               字段完整、签名密钥有效（明文不显示）</text>
+<text x="30" y="184" fill="#eab308" xml:space="preserve">WARN     Monitor 心跳               SQLite 尚未创建；需检查服务日志</text>
+<text x="30" y="208" fill="#eab308" xml:space="preserve">WARN     实时网络检查               已跳过 Moonraker 与 Gateway 的连通性检查</text>
+<text x="30" y="232" fill="#eab308" xml:space="preserve">WARN     飞书与命令端到端           尚需实际验收</text>
+<text x="30" y="256" fill="#e2e8f0" xml:space="preserve"></text>
+<text x="30" y="280" fill="#eab308" xml:space="preserve">WARN 表示尚未证明通过。</text>
+<path d="M20 313H1020" stroke="#334155"/><text x="30" y="334" font-size="13" fill="#94a3b8">源码对应的界面示意 · 模拟数据 · 非实机截图</text>
+</g></svg>

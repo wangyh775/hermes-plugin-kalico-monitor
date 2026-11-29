@@ -298,13 +298,25 @@ def collect(root: Path, hermes_home: Path, env_path: Path,
     return checks
 
 
-def show_checks(checks: list[Check]) -> bool:
-    for check in checks:
-        print(f"[{check.status}] {check.name}：{check.detail}")
-    failures = [check for check in checks if check.status == "FAIL"]
-    print(f"自检完成：{len(checks) - len(failures)} 项未失败，{len(failures)} 项失败。"
-          "WARN 表示尚未证明通过。")
-    return not failures
+def show_checks(checks: list[Check], ui=None) -> bool:
+    if ui is None:
+        from .terminal_ui import Terminal
+
+        ui = Terminal()
+    if ui.rich:
+        from .cli_output import table
+
+        table("KALICO MONITOR / Diagnostics", [ui.t("状态"), ui.t("检查项"), ui.t("详细信息")],
+              [[c.status, ui.t(c.name), ui.t(c.detail)] for c in checks],
+              lang=ui.lang, console=ui.console)
+    else:
+        for check in checks:
+            ui.line(f"[{check.status}] {ui.t(check.name)}：{ui.t(check.detail)}")
+    counts = {status: sum(c.status == status for c in checks)
+              for status in ("PASS", "WARN", "FAIL")}
+    ui.line(f"PASS {counts['PASS']} / WARN {counts['WARN']} / FAIL {counts['FAIL']}. "
+            + ("WARN is not verified." if ui.lang == "en" else "WARN 表示尚未证明通过。"))
+    return not counts["FAIL"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -312,11 +324,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hermes-home", type=Path, default=Path("~/.hermes"))
     parser.add_argument("--env-file", type=Path, default=Path("~/.config/kalico-monitor/monitor.env"))
     parser.add_argument("--offline", action="store_true", help="Skip HTTP/WebSocket probes")
+    from .cli_output import add_options, dump, use_table
+    from .terminal_ui import Terminal
+
+    add_options(parser)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
     result = collect(root, args.hermes_home.expanduser(), args.env_file.expanduser(),
                      network=not args.offline)
-    return 0 if show_checks(result) else 2
+    if args.format == "json":
+        dump([vars(check) for check in result])
+        return 2 if any(c.status == "FAIL" for c in result) else 0
+    ui = Terminal(lang=args.lang)
+    if args.format != "auto" or not use_table(args.format):
+        ui.rich = False
+    if args.format == "table":
+        from .cli_output import table
+
+        table("DIAGNOSTICS", [ui.t("状态"), ui.t("检查项"), ui.t("详细信息")],
+              [[c.status, ui.t(c.name), ui.t(c.detail)] for c in result], lang=args.lang)
+        return 2 if any(c.status == "FAIL" for c in result) else 0
+    return 0 if show_checks(result, ui=ui) else 2
 
 
 if __name__ == "__main__":

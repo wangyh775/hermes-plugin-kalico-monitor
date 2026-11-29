@@ -146,7 +146,7 @@ def test_reconfigure_cancel_never_changes_existing_values():
         "KALICO_PRINTER_NAME": "PEEK-01",
         "KALICO_EVENT_MODES": "klippy_shutdown=both,complete=direct",
     }
-    answers = iter(["1", "http://192.168.1.101:7125", "0"])
+    answers = iter(["printer", "MOONRAKER_URL", "http://192.168.1.101:7125", "back", "back", "y"])
     result = bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _line: None)
     assert result is None
@@ -159,7 +159,7 @@ def test_reconfigure_preserves_other_event_modes():
     current = defaults()
     current["HERMES_WEBHOOK_SECRET"] = "x" * 64
     current["KALICO_EVENT_MODES"] = "complete=direct,paused=agent,klippy_shutdown=direct"
-    answers = iter(["10", "both", "11", "y"])
+    answers = iter(["events", "critical", "both", "save", "save", "y"])
     changes = bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _line: None)
     assert changes is not None
@@ -178,7 +178,7 @@ def test_reconfigure_declined_confirmation_does_not_write():
 
     current = defaults()
     current["HERMES_WEBHOOK_SECRET"] = "x" * 64
-    answers = iter(["2", "PEEK-02", "11", "n", "0"])
+    answers = iter(["printer", "KALICO_PRINTER_NAME", "PEEK-02", "back", "save", "n", "back", "y"])
     assert bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _line: None) is None
     assert current["KALICO_PRINTER_NAME"] == "PEEK-01"
@@ -190,7 +190,7 @@ def test_reconfigure_updates_selected_field_only():
     current = defaults()
     current["HERMES_WEBHOOK_SECRET"] = "x" * 64
     current["KALICO_EVENT_MODES"] = "klippy_shutdown=both,paused=agent"
-    answers = iter(["1", "http://192.168.1.101:7125", "11", "y"])
+    answers = iter(["printer", "MOONRAKER_URL", "http://192.168.1.101:7125", "back", "save", "y"])
     changes = bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _line: None)
     assert changes == {"MOONRAKER_URL": "http://192.168.1.101:7125"}
@@ -355,7 +355,7 @@ def test_reconfigure_repairs_missing_webhook_secret_on_confirm(old_key):
     current = defaults()
     current["HERMES_WEBHOOK_SECRET"] = old_key
     # No field edits: repair still appears in the change summary.
-    answers = iter(["11", "y"])
+    answers = iter(["save", "y"])
     output = []
     changes = bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=output.append,
@@ -374,7 +374,7 @@ def test_reconfigure_cancel_or_decline_keeps_missing_secret_unchanged():
     from kalico_monitor.setup import defaults
 
     current = defaults()
-    answers = iter(["11", "n", "0"])
+    answers = iter(["save", "n", "back", "y"])
     assert bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _: None,
     ) is None
@@ -386,7 +386,7 @@ def test_existing_valid_secret_is_preserved_without_rotation():
 
     current = defaults()
     current["HERMES_WEBHOOK_SECRET"] = "valid-secret-at-least-16-characters"
-    answers = iter(["11"])
+    answers = iter(["save"])
     assert bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(answers), out=lambda _: None,
     ) == {}
@@ -405,7 +405,7 @@ def test_reconfigure_syncs_generated_key_to_hermes_and_monitor(tmp_path, monkeyp
     env_path = tmp_path / "monitor.env"
     env_path.write_text("KALICO_PRINTER_NAME=PEEK-01\nHERMES_WEBHOOK_SECRET=\n")
     current = read_env(env_path)
-    choices = iter(["11", "y"])
+    choices = iter(["save", "y"])
     changes = bootstrap.reconfigure_menu(
         current, ask=lambda _="": next(choices), out=lambda _: None,
     )
@@ -615,7 +615,7 @@ def test_reconfigure_reinstalls_missing_plugin_on_confirmation(tmp_path, monkeyp
     config = hermes / "config.yaml"
     config.write_text("platforms: {}\n")
     changed = []
-    monkeypatch.setattr(bootstrap, "reconfigure_menu", lambda *_: {})
+    monkeypatch.setattr(bootstrap, "reconfigure_menu", lambda *_, **_kwargs: {})
     monkeypatch.setattr(bootstrap, "configure", lambda *_args, **kwargs: changed.append(kwargs) or [])
     monkeypatch.setattr(bootstrap, "hermes_plugin_state", lambda *_: "missing")
     monkeypatch.setattr(bootstrap.platform, "system", lambda: "Linux")
@@ -643,7 +643,7 @@ def test_reconfigure_does_not_install_plugin_if_enabled(tmp_path, monkeypatch):
     hermes.mkdir()
     (hermes / "config.yaml").write_text("platforms: {}\n")
     calls = []
-    monkeypatch.setattr(bootstrap, "reconfigure_menu", lambda *_: {})
+    monkeypatch.setattr(bootstrap, "reconfigure_menu", lambda *_, **_kwargs: {})
     monkeypatch.setattr(bootstrap, "configure", lambda *_args, **kwargs: calls.append(kwargs) or [])
     monkeypatch.setattr(bootstrap, "hermes_plugin_state", lambda *_: "enabled")
     monkeypatch.setattr("builtins.input", lambda *_: "y")

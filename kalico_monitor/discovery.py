@@ -329,3 +329,19 @@ class DynamicDiscovery:
                     self.mark_sources("agent", present)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError):
                 pass
+
+
+def catalog_for_config(values):
+    """Read the current printer's catalog and default policy for both CLI editors."""
+    catalog = read_catalog(values["KALICO_MONITOR_DB"], values["KALICO_PRINTER_NAME"])
+    config = DiscoverySettings.parse({
+        key.removeprefix("KALICO_DISCOVERY_").lower(): value
+        for key, value in values.items() if key.startswith("KALICO_DISCOVERY_")
+    })
+    return catalog, config.default_mode
+
+
+def availability_label(record, lang="zh"):
+    labels = {True: ("已观察", "Observed"), False: ("不可用", "Unavailable"),
+              None: ("未确认", "Unconfirmed")}
+    return labels.get(record.get("available"), labels[None])[lang == "en"]
