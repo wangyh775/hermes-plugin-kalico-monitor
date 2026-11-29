@@ -23,9 +23,9 @@ Local config saves files only; application and service restart require confirmat
 
 ## Monitor CFG and event management
 
-PR #19 introduced a standalone `monitor.cfg` alongside `monitor.env`. It is not Klipper's printer.cfg. Explicit CFG business settings override legacy ENV values; the installer still mirrors some fields for compatibility. API keys and webhook secrets remain in ENV. See the [CFG reference and example](docs/CONFIGURATION.zh-CN.md#pr-19cfg-配置与事件管理开发预览).
+PR #19 introduced a standalone `monitor.cfg` alongside `monitor.env`. It is not Klipper's printer.cfg. Explicit CFG business settings override legacy ENV values; the installer still mirrors some fields for compatibility. API keys and webhook secrets remain in ENV. See the [CFG reference and example](docs/CONFIGURATION.md).
 
-The installer adds menu 14 (per-event routing), 15 (direct Feishu chat ID), and 16 (Agent Feishu chat ID). Routes support off/direct/agent/both. After applying PR #20 and restarting the Monitor, pending routes disallowed by the current event policy are suppressed instead of retried; already delivered routes stay in the history. Inbound chat authorization is separate from outbound targets. Use `-` in menu 15/16 to clear a Feishu target and inherit Hermes's default chat.
+The shared configuration center provides Events & routing and Hermes & destinations. Routes support off/direct/agent/both. After applying a new policy and restarting Monitor, pending routes no longer allowed are suppressed rather than retried; delivered history remains. Inbound authorization is separate from outbound targets. Use `-` in the relevant destination field to inherit the Hermes default chat.
 
 ```bash
 .venv/bin/kalico-monitor config --check
@@ -66,7 +66,7 @@ The printer and AI host may be separate machines on a mutually reachable LAN; th
 - Per-event `direct`, `agent`, or `both` delivery via `KALICO_EVENT_MODES`, with an optional second Hermes Agent webhook. Durable independent retry records in SQLite and route-specific idempotency IDs; the default remains `direct`.
 - Interactive `kalico-monitor config` wizard, including optional event policies in menu `8`, masked secrets, and read-only connectivity check.
 
-**Not implemented:** Generic conditional per-event YAML rules, multi-printer aggregation, remote printer control, and individual alerts for successful first-layer Z adjustments. The latest Kalico PR #13 supports first-layer Z adjustment, but this bridge currently alerts primarily when its `trigger_count` changes on a pause request.
+**Boundaries:** Numeric custom rules use CFG, not arbitrary YAML or expressions. No multi-printer aggregation or remote printer control. The independent filament_force journal includes first-layer Z adjustment events when emitted by the producer; old raw force monitoring is not used.
 
 ## Linux one-click installer
 

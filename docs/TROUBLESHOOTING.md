@@ -14,3 +14,10 @@ English | [简体中文](TROUBLESHOOTING.zh-CN.md) · [Home](../README.md)
 | Dead letters | dead-letters list/show; diagnose before any retry; no automatic replay |
 
 Use config --check, install.sh --check and service logs. Redact secrets and preserve the DB. See [Chinese detailed troubleshooting](TROUBLESHOOTING.zh-CN.md).
+
+
+## Doctor diagnostics
+
+![Diagnostic example](media/cli/en/09-diagnostics.svg)
+
+`kalico-monitor doctor` checks saved configuration, services, Moonraker, Hermes routes and heartbeat without sending notifications. Use `doctor --offline` to skip network probes or `doctor --format json` for structured output. FAIL exits 2; WARN is unverified. This illustration is not live evidence. See the [illustrated guide](CLI_UX.md).

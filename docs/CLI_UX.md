@@ -66,6 +66,8 @@ Rules only generate numeric-condition events; no G-code or actions.
 
 Status display fields affect /kalico status; select at least one field. Empty chamber object means auto-discover. Direct messages are separate.
 
+![Direct message field selection](media/cli/en/11-direct-fields.svg)
+
 ![Simulated preview](media/cli/en/07-preview.svg)
 
 Direct message editor → search (empty shows all) → global default or event → Select message fields, Edit template, Simulated preview or Reset / inherit. Fields and templates are mutually exclusive; placeholders use the existing allowlist, literal `\n` denotes newline, no expressions. Example: `{printer} | {kind}\nforce: {force_g} gf`. Preview uses the production renderer with synthetic data; no webhook, LLM or printer action. Actual Hermes/Feishu formatting is not verified by preview. Agent Handler remains CFG-only and frozen.

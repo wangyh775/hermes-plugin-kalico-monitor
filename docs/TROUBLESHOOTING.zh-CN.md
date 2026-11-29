@@ -40,3 +40,10 @@ hermes plugins list
 6. 检查 SQLite 待发送数量、Webhook 重试及断线恢复。
 
 **安全**：不要通过人为堵头、撞床、超温、MCU Shutdown 或禁用保护装置测试通知。SQLite 保留历史消息和错误上下文，当前无自动清理机制；应保护数据库权限并注意磁盘容量。Hermes 不替代硬件过温保护、急停和 Kalico 本地控制。
+
+
+## 综合诊断（Doctor）
+
+![诊断示例](media/cli/zh-CN/09-diagnostics.svg)
+
+`kalico-monitor doctor` 读取已保存配置，检查服务、Moonraker、Hermes 路由及心跳，不发送通知。使用 `doctor --offline` 跳过网络探测；使用 `doctor --format json` 导出结果。FAIL 退出码 2，WARN 未证明通过。图示非实机结果，按实际输出排查。详见[图文操作手册](CLI_UX.zh-CN.md)。

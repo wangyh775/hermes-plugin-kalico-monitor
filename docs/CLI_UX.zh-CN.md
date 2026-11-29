@@ -75,6 +75,8 @@ mode: direct
 
 「状态显示字段」控制 /kalico status 的输出内容，至少选一项；腔体对象留空为自动发现。消息编辑属于另一项功能，不改变状态快捷命令。
 
+![Direct 消息字段勾选](media/cli/zh-CN/11-direct-fields.svg)
+
 ![Direct 模拟预览](media/cli/zh-CN/07-preview.svg)
 
 主菜单「Direct 消息编辑」→搜索/留空显示全部→全局默认消息或单个事件→选择字段 / 编辑模板 / 模拟预览 / 恢复默认/继承。字段列表与模板互斥，选择一种覆盖另一种。模板使用白名单字段 `{printer}`、`{kind}`、`{force_g}` 等，输入字面 `\n` 表示换行；不支持表达式。示例模板：`{printer} | {kind}\nforce: {force_g} gf`。
