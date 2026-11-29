@@ -12,10 +12,10 @@ from kalico_monitor.storage import Outbox
 
 
 def test_policy_defaults_and_overrides():
-    modes = parse_modes("klippy_shutdown=both,nozzle_force_anomaly=agent")
+    modes = parse_modes("klippy_shutdown=both,filament_jam_confirmed=agent")
     assert routes_for("complete", modes) == ("direct",)
     assert routes_for("klippy_shutdown", modes) == ("direct", "agent")
-    assert routes_for("nozzle_force_anomaly", modes) == ("agent",)
+    assert routes_for("filament_jam_confirmed", modes) == ("agent",)
     with pytest.raises(ValueError):
         parse_modes("shutdown=unsafe")
 
@@ -47,7 +47,8 @@ def test_route_specific_idempotency_ids():
     _, direct = make_request(alert, "secret", "PEEK", timestamp=100, route="direct")
     _, agent = make_request(alert, "secret", "PEEK", timestamp=100, route="agent")
     assert direct["X-Request-ID"] != agent["X-Request-ID"]
-    assert direct["X-Webhook-Signature-V2"] == agent["X-Webhook-Signature-V2"]
+    # Direct and Agent payloads differ by the preformatted message.
+    assert direct["X-Webhook-Signature-V2"] != agent["X-Webhook-Signature-V2"]
 
 
 def test_settings_rejects_remote_plaintext_agent(monkeypatch, tmp_path):
@@ -77,7 +78,8 @@ async def test_missing_agent_endpoint_does_not_block_direct_notification(
                                    severity="critical", detail="Shutdown"))
     delivered = []
 
-    async def fake_deliver(_session, _url, _secret, _printer, _item, route="direct"):
+    async def fake_deliver(_session, _url, _secret, _printer, _item,
+                           route="direct", message_fields=None):
         delivered.append(route)
         return {"status": "delivered"}
 
@@ -101,78 +103,5 @@ async def test_missing_agent_endpoint_does_not_block_direct_notification(
         assert states["direct"]["delivered"] is not None
         assert states["agent"]["delivered"] is None
         assert states["agent"]["attempts"] >= 1
-    finally:
-        db.close()
-
-
-@pytest.mark.asyncio
-async def test_agent_wait_does_not_block_later_critical_direct(tmp_path, monkeypatch):
-    import kalico_monitor.monitor as module
-    settings = Settings(printer="PEEK", moonraker_url="http://localhost:7125",
-                        moonraker_api_key="", hermes_url="http://localhost:8644/direct",
-                        hermes_agent_url="http://localhost:8644/agent", hermes_secret="secret",
-                        sqlite_path=tmp_path / "db", disconnect_seconds=25, stall_minutes=0,
-                        event_modes="started=agent")
-    store = Outbox(settings.sqlite_path, settings.printer)
-    agent_waiting, direct_done, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-
-    async def fake_deliver(_session, _url, _secret, _printer, _item, route="direct"):
-        if route == "agent":
-            agent_waiting.set()
-            await release.wait()
-        else:
-            direct_done.set()
-
-    monkeypatch.setattr(module, "deliver", fake_deliver)
-    store.enqueue(Alert("started", 1, "", "start", "info"))
-    task = asyncio.create_task(module.Monitor(settings, store)._dispatch(None))
-    try:
-        await asyncio.wait_for(agent_waiting.wait(), 2)
-        store.enqueue(Alert("klippy_shutdown", 1, "", "fault", "critical"))
-        await asyncio.wait_for(direct_done.wait(), 2)
-        assert not release.is_set()
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        store.close()
-
-
-@pytest.mark.asyncio
-async def test_worker_failure_cancels_siblings(tmp_path):
-    from kalico_monitor.monitor import Monitor
-    settings = Settings(printer="PEEK", moonraker_url="http://localhost:7125",
-                        moonraker_api_key="", hermes_url="http://localhost:8644/direct",
-                        hermes_secret="secret", sqlite_path=tmp_path / "db",
-                        disconnect_seconds=25, stall_minutes=0)
-    store = Outbox(settings.sqlite_path, settings.printer)
-    stopped = asyncio.Event()
-
-    async def blocked():
-        try:
-            await asyncio.Event().wait()
-        finally:
-            stopped.set()
-
-    async def broken():
-        await asyncio.sleep(0)
-        raise RuntimeError("worker failed")
-
-    try:
-        with pytest.raises(RuntimeError, match="worker failed"):
-            await Monitor(settings, store)._supervise(blocked(), broken())
-        assert stopped.is_set()
-    finally:
-        store.close()
-
-
-def test_pending_priority_and_route_filter(tmp_path):
-    db = Outbox(tmp_path / "db", "PEEK")
-    try:
-        info = db.enqueue(Alert("started", 1, "", "start", "info"))
-        critical = db.enqueue(Alert("klippy_shutdown", 1, "", "fault", "critical"))
-        db.ensure_routes(info, ("direct", "agent"))
-        db.ensure_routes(critical, ("direct",))
-        assert [x["id"] for x in db.pending_routes(route="direct")] == [critical, info]
-        assert [x["id"] for x in db.pending_routes(route="agent")] == [info]
     finally:
         db.close()

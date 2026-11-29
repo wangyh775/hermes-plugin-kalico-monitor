@@ -1,3 +1,5 @@
+> Historical PR #27 proposal; not the current runtime behavior.
+
 # 阶段 D 故障注入
 
 基准 9b2ae26，仅修改测试与文档。strict xfail 是未修复缺陷，不是验收通过。

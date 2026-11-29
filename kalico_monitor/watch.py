@@ -7,30 +7,30 @@ from __future__ import annotations
 
 from typing import Any
 
+from .status_fields import number as as_number
+from .status_fields import status_object
+
 STOPPED = {"shutdown", "error"}
 
 
-def as_number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
+def _safe_text(value: Any) -> str:
+    return value.encode('utf-8', 'replace').decode('utf-8') if isinstance(value, str) else ''
 
 
 def sample_from_status(status: dict) -> dict:
-    stats = status.get("print_stats", {})
-    virtual = status.get("virtual_sdcard", {})
-    hooks = status.get("webhooks", {})
-    stats = stats if isinstance(stats, dict) else {}
-    virtual = virtual if isinstance(virtual, dict) else {}
-    hooks = hooks if isinstance(hooks, dict) else {}
+    stats = status_object(status, "print_stats")
+    virtual = status_object(status, "virtual_sdcard")
+    hooks = status_object(status, "webhooks")
     return {
-        "filename": stats.get("filename") if isinstance(stats.get("filename"), str) else "",
+        "filename": _safe_text(stats.get("filename")),
         "state": stats.get("state") if isinstance(stats.get("state"), str) else "",
-        "message": stats.get("message") if isinstance(stats.get("message"), str) else "",
+        "message": _safe_text(stats.get("message")),
         "klippy_state": hooks.get("state") if isinstance(hooks.get("state"), str) else "",
-        "klippy_message": hooks.get("state_message") if isinstance(hooks.get("state_message"), str) else "",
+        "klippy_message": _safe_text(hooks.get("state_message")),
         "file_position": as_number(virtual.get("file_position")),
         "progress": as_number(virtual.get("progress")),
+        "total_duration": as_number(stats.get("total_duration")),
+        "job_identity": status.get("_monitor_job", {}).get("identity"),
     }
 
 
@@ -48,11 +48,13 @@ def initial_state(sample: dict, now: float) -> dict:
         "file_position": sample["file_position"],
         "progress": sample["progress"],
         "progress_changed_at": now,
+        "total_duration": sample.get("total_duration"),
+        "job_identity": sample.get("job_identity"),
         "stall_open": False,
     }
 
 
-def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int = 0) -> tuple[dict, list[dict]]:
+def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int = 0, *, allow_stall: bool = True) -> tuple[dict, list[dict]]:
     """Return updated persistent state plus edge-triggered events.
 
     Preserves job generation across resume (paused -> printing); dedupes
@@ -76,10 +78,19 @@ def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int 
     new_klippy = sample["klippy_state"]
     stopped = new_klippy in STOPPED
 
-    new_job = new_print == "printing" and (
+    old_duration, duration = previous.get("total_duration"), sample.get("total_duration")
+    reset = (old_print in ("printing", "paused") and old_duration is not None
+             and duration is not None and old_duration - duration > 2
+             and sample.get("file_position") is not None
+             and previous.get("file_position") is not None
+             and sample["file_position"] < previous["file_position"])
+    identity = sample.get("job_identity")
+    old_identity = previous.get("job_identity")
+    identity_changed = bool(identity and old_identity and identity != old_identity)
+    new_job = new_print in ("printing", "paused") and (identity_changed or (new_print == "printing" and (reset or
         old_print in ("", "standby", "complete", "error", "cancelled")
         or (bool(sample["filename"]) and sample["filename"] != old_filename)
-    )
+    )))
     if new_job:
         generation += 1
     notified = set(previous.get("notified", []))
@@ -116,9 +127,9 @@ def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int 
             once("complete", f"Print completed: {sample['filename'] or '(unknown)'}")
         elif new_print == "error" and not stopped:
             once("error", sample["message"] or "Print entered error state")
-        elif new_print == "paused" and old_print == "printing" and not stopped:
+        elif new_print == "paused" and old_print == "printing" and not stopped and not new_job:
             transition("paused", f"Print paused: {sample['filename'] or '(unknown)'}")
-        elif new_print == "printing" and old_print == "paused" and not stopped:
+        elif new_print == "printing" and old_print == "paused" and not stopped and not new_job:
             transition("resumed", f"Print resumed: {sample['filename'] or '(unknown)'}")
         elif new_print == "cancelled":
             once("cancelled", f"Print cancelled: {sample['filename'] or '(unknown)'}")
@@ -131,12 +142,12 @@ def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int 
         or sample["progress"] != previous.get("progress")
     )
     if new_print == "printing" and sample["file_position"] is not None and not stopped:
-        if moved or new_job:
+        if moved or new_job or changed_at > now:
             changed_at = now
             stall_open = False
-        elif stall_minutes > 0 and not stall_open and now - changed_at >= 60 * stall_minutes:
+        elif allow_stall and stall_minutes > 0 and not stall_open and now - changed_at >= 60 * stall_minutes:
             stall_open = True
-            once("stalled", f"File position has not advanced for {stall_minutes} minutes")
+            transition("stalled", f"File position has not advanced for {stall_minutes} minutes")
     else:
         changed_at = now
         stall_open = False
@@ -147,6 +158,8 @@ def compare(previous: dict | None, sample: dict, now: float, stall_minutes: int 
         "notified": sorted(notified), "transition_counts": transition_counts,
         "file_position": sample["file_position"],
         "progress": sample["progress"], "progress_changed_at": changed_at,
+        "total_duration": sample.get("total_duration"),
+        "job_identity": identity if identity else (old_identity if not new_job else None),
         "stall_open": stall_open,
     })
     return state, events

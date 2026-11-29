@@ -1,3 +1,5 @@
+> Historical PR #27 proposal; not the current runtime behavior.
+
 # Second reliability repair / 第二轮可靠性整改
 
 ACK status must be a string with route-specific accepted value. Malformed payload/ACK and permanent HTTP 4xx (except 408/409/425/429) or missing endpoint move only that route to dead letter; transient transport/server failures retain retry. SQLite failed_at is separate from suppressed/delivered; aggregate alert fails if any route permanently fails after all routes terminate. Operator recovery via Outbox.retry_dead_letter retains the original ID; CLI is available to inspect and explicitly requeue. Same incident and route block later source sequences until predecessors terminate; critical successors may bypass after 60 seconds. This preserves urgency with bounded causal waiting, not strict global ordering. Single-printer DB scope remains unchanged.

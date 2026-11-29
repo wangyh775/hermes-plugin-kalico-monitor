@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
+
+from .custom_config import EventRule, Reliability
+from .handlers import HandlerConfig
+from .handlers import agent_url as resolve_agent_url
 
 
 @dataclass(frozen=True)
@@ -21,12 +25,20 @@ class Settings:
     watch_nozzle_force: bool = False
     hermes_agent_url: str = ""
     event_modes: str = ""
+    message_fields: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    event_rules: tuple[EventRule, ...] = ()
+    handler_config: HandlerConfig = field(default_factory=HandlerConfig)
+    reliability: Reliability = field(default_factory=Reliability)
+    chamber_object: str = ""
+    message_templates: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls) -> "Settings":
-        from .monitor_cfg import cfg_path, read_cfg
+        from .monitor_cfg import cfg_path, load_cfg
         env_path = Path(os.getenv("KALICO_MONITOR_ENV_FILE", "~/.config/kalico-monitor/monitor.env")).expanduser()
-        overrides = read_cfg(cfg_path(env_path))
+        path = cfg_path(env_path)
+        overrides, sections = load_cfg(path)
+        message_fields, event_rules, handler_config, reliability, templates = sections
 
         def get(key: str, default: str = "") -> str:
             return overrides.get(key, os.getenv(key, default))
@@ -50,9 +62,11 @@ class Settings:
                 raise ValueError("HERMES_AGENT_WEBHOOK_URL is invalid")
             if agent.scheme == "http" and agent.hostname not in {"127.0.0.1", "localhost", "::1"}:
                 raise ValueError("Agent Webhook must use HTTPS except for localhost")
+        for handler in handler_config.handlers.values():
+            resolve_agent_url(agent_url, handler)
         modes = get("KALICO_EVENT_MODES", "").strip()
-        from .policy import parse_modes
-        parse_modes(modes)
+        from .policy import parse_modes, validate_modes
+        validate_modes(parse_modes(modes), event_rules)
         base = Path(get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
         db = Path(get("KALICO_MONITOR_DB", str(base / "kalico-monitor/alerts.sqlite3"))).expanduser()
         report_minutes = int(get("KALICO_PROGRESS_REPORT_MINUTES", "0"))
@@ -70,7 +84,10 @@ class Settings:
                    disconnect_seconds=max(5, int(get("KALICO_DISCONNECT_SECONDS", "25"))),
                    stall_minutes=max(0, int(get("KALICO_STALL_MINUTES", "0"))),
                    progress_report_minutes=report_minutes, watch_nozzle_force=watch_force,
-                   hermes_agent_url=agent_url, event_modes=modes)
+                   hermes_agent_url=agent_url, event_modes=modes,
+                    message_fields=message_fields, event_rules=event_rules,
+                    handler_config=handler_config, reliability=reliability, message_templates=templates,
+                    chamber_object=get("KALICO_CHAMBER_OBJECT"))
 
     @property
     def ws_url(self) -> str:

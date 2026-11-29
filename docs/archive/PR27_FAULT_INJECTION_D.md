@@ -1,3 +1,5 @@
+> Historical PR #27 proposal; not the current runtime behavior.
+
 # Stage D fault injection
 
 Baseline 9b2ae26. Test-only change. Strict expected failures (xfail) are open defects, not passing acceptance tests.

@@ -10,7 +10,15 @@ from typing import Any, Callable
 
 from .force import format_force
 from .status import query_force_status, query_status, query_status_with_chamber
-from .status_fields import DEFAULT_CONFIG, duration, parse_fields, remaining_time
+from .status_fields import (
+    DEFAULT_CONFIG,
+    chamber_status,
+    duration,
+    parse_fields,
+    remaining_time,
+    temperature_values,
+)
+from .status_fields import number as _number
 
 SUBCOMMANDS = frozenset({"status", "temp", "alerts", "health", "force", "help"})
 CONFIG_KEYS = frozenset({
@@ -64,7 +72,7 @@ def setting(name: str, get_secret: Callable[[str], str] | None = None) -> str:
             pass
     if os.environ.get(name):
         return os.environ[name]
-    return shared_config().get(name, "")
+    return shared.get(name, "")
 
 
 def database_path(get_secret: Callable[[str], str] | None = None) -> Path:
@@ -100,12 +108,6 @@ def _text(value: Any, limit: int = 92) -> str:
     return " ".join(value.strip().split())[:limit] or "—"
 
 
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _degrees(value: Any) -> str:
     n = _number(value)
     return "—" if n is None else f"{n:.1f}°C"
@@ -125,9 +127,7 @@ def format_status(data: dict, printer: str = "Kalico",
         progress_text = f"{progress * 100:.1f}%"
     else:
         progress_text = "—（异常值）"
-    chamber_key = data.get("_kalico_chamber_object", "")
-    chamber = _mapping(data.get(chamber_key)) if isinstance(chamber_key, str) else {}
-    chamber_temp = _degrees(chamber.get("temperature"))
+    chamber_temp = _degrees(chamber_status(data).get("temperature"))
     values = {
         "state": f"打印：{_text(stats.get('state'))}｜Klippy：{_text(hooks.get('state'))}",
         "file": f"文件：{_text(stats.get('filename'))}",
@@ -141,8 +141,8 @@ def format_status(data: dict, printer: str = "Kalico",
     return "\n".join([f"🖨️ {printer} · 实时状态", *(values[key] for key in chosen)])
 
 def _temperature(status: dict, name: str) -> str:
-    obj = _mapping(status.get(name))
-    return f"{_degrees(obj.get('temperature'))} / 目标 {_degrees(obj.get('target'))}"
+    measured, target = temperature_values(_mapping(status.get(name)))
+    return f"{_degrees(measured)} / 目标 {_degrees(target)}"
 
 
 def format_temp(data: dict, printer: str = "Kalico") -> str:
@@ -162,26 +162,32 @@ def read_monitor(path: Path, limit: int = 5) -> dict:
         conn.row_factory = sqlite3.Row
         row = conn.execute("SELECT value FROM metadata WHERE key='last_heartbeat_at'").fetchone()
         heartbeat = None if row is None else json.loads(row["value"])
+        health = {r["key"]: json.loads(r["value"]) for r in conn.execute(
+            "SELECT key,value FROM metadata WHERE key IN "
+            "('subscription_health','transport_connected','native_oversize_count',"
+            "'dispatcher_heartbeat_direct','dispatcher_heartbeat_agent','webhook_health_direct',"
+            "'webhook_health_agent','storage_health','rpc_health')")}
         # A running old daemon may not have migrated the schema yet.
         has_suppressed = any(row[1] == "suppressed" for row in
                              conn.execute("PRAGMA table_info(alerts)"))
-        has_failed = any(row[1] == "failed_at" for row in conn.execute("PRAGMA table_info(alerts)"))
         active = "delivered IS NULL AND suppressed IS NULL" if has_suppressed else "delivered IS NULL"
-        if has_failed:
-            active += " AND failed_at IS NULL"
-        failed = conn.execute("SELECT COUNT(*) FROM alerts WHERE failed_at IS NOT NULL").fetchone()[0] if has_failed else 0
-        health_row = conn.execute("SELECT value FROM metadata WHERE key='communication_health'").fetchone()
-        communication = json.loads(health_row["value"]) if health_row else {}
         count = conn.execute(f"SELECT COUNT(*) FROM alerts WHERE {active}").fetchone()[0]
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        health["dead_letters"] = conn.execute("SELECT COUNT(*) FROM dead_letters").fetchone()[0] if "dead_letters" in tables else 0
+        if "alert_routes" in tables:
+            health["routes"] = {row["route"]: dict(row) for row in conn.execute("""SELECT route,COUNT(*) AS pending,
+                MIN(a.created) AS oldest, MAX(r.attempts) AS max_attempts
+                FROM alert_routes r JOIN alerts a ON a.id=r.alert_id
+                WHERE r.delivered IS NULL AND r.suppressed IS NULL GROUP BY route""")}
+        health["db_bytes"] = sum(p.stat().st_size for p in (path, Path(str(path)+"-wal")) if p.exists())
         select_suppressed = "suppressed" if has_suppressed else "NULL AS suppressed"
-        select_failed = "failed_at" if has_failed else "NULL AS failed_at"
         rows = conn.execute(
             "SELECT kind,severity,filename,detail,created,delivered, "
-            f"{select_suppressed}, {select_failed} FROM alerts WHERE kind != 'print_progress' "
+            f"{select_suppressed} FROM alerts WHERE kind != 'print_progress' "
             "ORDER BY created DESC LIMIT ?", (min(max(limit, 1), 10),)
         ).fetchall()
     return {"exists": True, "pending": count, "recent": [dict(r) for r in rows],
-            "heartbeat": heartbeat, "failed": failed, "communication": communication}
+            "heartbeat": heartbeat, "health": health}
 
 
 def format_alerts(data: dict, printer: str = "Kalico") -> str:
@@ -190,8 +196,7 @@ def format_alerts(data: dict, printer: str = "Kalico") -> str:
     lines = [f"🔔 {printer} · 最近告警（待发送 {data['pending']} 条）"]
     for item in data["recent"]:
         date = time.strftime("%m-%d %H:%M", time.localtime(item["created"]))
-        delivery = ("永久失败" if item.get("failed_at") is not None
-                    else "已过滤" if item.get("suppressed") is not None
+        delivery = ("已过滤" if item.get("suppressed") is not None
                     else "待发送" if item["delivered"] is None else "已投递")
         lines.append(f"{date} [{_text(item['severity'], 12)}] "
                      f"{_text(item['kind'], 28)} · {delivery}\n"
@@ -212,10 +217,37 @@ def format_health(data: dict, printer: str = "Kalico", now: float | None = None)
         state = f"最近心跳 {int(now - heartbeat)} 秒前"
     else:
         state = "心跳过期（监听服务可能中断）"
+    health = data.get("health", {})
+    subscription = health.get("subscription_health", {})
+    transport = health.get("transport_connected")
+    transport_text = "已连接" if transport is True else "断开" if transport is False else "未知"
+    lines = [f"Moonraker 连接：{transport_text}", f"订阅：{subscription.get('state', 'unknown')}"]
+    lines.append(f"Moonraker RPC：{health.get('rpc_health', 'unknown')}")
+    lines.append(f"隔离事件/路由：{health.get('dead_letters', 0)}")
+    lines.append(f"SQLite 大小：{health.get('db_bytes', 0)/1048576:.1f} MiB")
+    if health.get("storage_health", {}).get("pressure"):
+        lines.append("⚠ SQLite 容量或磁盘空间达到预警阈值")
+    for route, info in health.get("routes", {}).items():
+        oldest = max(0, int(now - info["oldest"])) if info.get("oldest") is not None else 0
+        lines.append(f"{route} 待发：{info['pending']}，最大重试：{info['max_attempts']}，最早积压：{oldest}s")
+    if health.get("native_oversize_count"):
+        lines.append(f"原生超限载荷：{health['native_oversize_count']} 条")
+    if subscription.get("missing"):
+        lines.append("不可用：" + ", ".join(subscription["missing"]))
+    for route in ("direct", "agent"):
+        stamp = _number(health.get(f"dispatcher_heartbeat_{route}"))
+        live = stamp is not None and 0 <= now - stamp <= 90
+        lines.append(f"{route} 分发：{'运行中' if live else '未知或过期'}")
+        webhook = health.get(f"webhook_health_{route}", {})
+        stamp = _number(webhook.get("at"))
+        age = max(0, int(now - stamp)) if stamp is not None else None
+        status = webhook.get("state", "unknown")
+        if age is not None and age > 300:
+            status += " (historical)"
+        lines.append(f"{route} Webhook：{status} {webhook.get('http_status') or ''}"
+                     + (f" · {age}s ago" if age is not None else ""))
     return (f"🩺 {printer} · Monitor 状态\n"
-            f"{state}\n待发送告警：{data['pending']} 条\n"
-            f"永久失败告警：{data.get('failed', 0)} 条\n"
-            f"通信健康：{data.get('communication', {}).get('state', 'unknown')}\n"
+            f"{state}\n待发送告警：{data['pending']} 条\n" + "\n".join(lines) + "\n" +
             "注：心跳反映监控进程，不代表飞书通知已验证送达。")
 
 
