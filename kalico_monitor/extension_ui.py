@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+from .cli_locale import event_description
 from .custom_config import (
     COMPARATORS,
     MESSAGE_FIELDS,
@@ -110,7 +111,8 @@ def edit_rule(draft: ExtensionDraft, values, ui: Terminal, name=None):
             if value == "back":
                 return
         else:
-            value = ui.text(f"{label} [{current}]（回车保留）：") or current
+            value = ui.text(f"{ui.t(label)} [{current}]" +
+                            (" (Enter keeps):" if ui.lang == "en" else "（回车保留）：")) or current
         # Reject values which could inject additional INI options/sections.
         if any(ord(c) < 32 or ord(c) == 127 for c in value):
             raise ValueError("规则字段不能包含控制字符")
@@ -124,7 +126,8 @@ def edit_rule(draft: ExtensionDraft, values, ui: Terminal, name=None):
 def rules_menu(draft: ExtensionDraft, values, ui: Terminal):
     while True:
         rules = draft.sections(values)[1]
-        ui.heading("CUSTOM EVENTS", f"{len(rules)}/32 条规则 · 仅 Moonraker 数值条件")
+        ui.heading("CUSTOM EVENTS", f"{len(rules)}/32 " + ("rules · Moonraker numeric conditions" if ui.lang == "en"
+                                               else "条规则 · 仅 Moonraker 数值条件"))
         choice = ui.choose("自定义事件", [Choice("new", "新增规则")] +
                            [Choice(f"rule:{r.name}", f"{r.name} · {r.object}.{r.field}")
                             for r in rules] + [Choice("back", "返回")])
@@ -142,7 +145,7 @@ def rules_menu(draft: ExtensionDraft, values, ui: Terminal):
                 elif action == "delete" and ui.confirm("删除此规则？仍有引用时将拒绝删除。"):
                     draft.update(values, lambda p, name=name: p.remove_section(f"event {name}"))
         except ValueError as exc:
-            ui.line(f"未暂存：{exc}", "error")
+            ui.line(f"{ui.t('未暂存')}：{exc}", "error")
 
 
 def message_preview(draft, values, kind, ui):
@@ -193,17 +196,17 @@ def edit_message(draft, values, kind, ui):
                 draft.update(values, replace)
             elif action == "fields":
                 selected = ui.checklist("Direct 字段（选择后覆盖模板）",
-                                        [Choice(k, f"{LABELS.get(k, k)} ({k})")
+                                        [Choice(k, f"{k.replace("_", " ").title() if ui.lang == "en" else LABELS.get(k, k)} ({k})")
                                          for k in sorted(MESSAGE_FIELDS)],
                                         list(fields.get(kind, fields["default"])))
                 value = ",".join(parse_field_list(",".join(selected)))
                 if ui.confirm("暂存字段配置？"):
                     draft.update(values, lambda p, value=value: replace(p, {"fields": value}))
             elif action == "template":
-                ui.line("支持 {field}，用字面 \\n 表示换行；留空取消。")
-                ui.line("可用字段：" + ", ".join(sorted(MESSAGE_FIELDS)), "muted")
+                ui.line(ui.t("支持 {field}，用字面 \\n 表示换行；留空取消。"))
+                ui.line(ui.t("可用字段：") + ", ".join(sorted(MESSAGE_FIELDS)), "muted")
                 if kind in templates:
-                    ui.line("现有模板：\n" + templates[kind])
+                    ui.line(ui.t("现有模板：\n") + templates[kind])
                 raw = ui.text("新模板：")
                 if raw:
                     template = validate_template(raw.replace("\\n", "\n"), MESSAGE_FIELDS)
@@ -211,7 +214,7 @@ def edit_message(draft, values, kind, ui):
                         draft.update(values, lambda p, template=template: replace(p, {"template": template}))
             fields, _, _, _, templates = draft.sections(values)
         except ValueError as exc:
-            ui.line(f"未暂存：{exc}", "error")
+            ui.line(f"{ui.t('未暂存')}：{exc}", "error")
 
 
 def messages_menu(draft, values, ui):
@@ -221,10 +224,11 @@ def messages_menu(draft, values, ui):
         ui.heading("DIRECT MESSAGES", "仅 Direct 通知；Agent Handler 不受影响")
         query = ui.text("搜索事件名称/描述（留空显示全部）：").casefold()
         choices = [Choice("default", "全局默认消息")]
-        choices += [Choice(f"event:{e.kind}", f"{e.kind} · {e.description}"
-                           + (" · 自定义" if e.kind in fields else " · 继承"))
+        choices += [Choice(f"event:{e.kind}", f"{e.kind} · {event_description(e, ui.lang)}"
+                           + (" · " + ui.t("自定义" if e.kind in fields else "继承")))
                     for e in entries.values() if e.forwardable and
-                    (not query or query in e.kind.casefold() or query in e.description.casefold())]
+                    (not query or query in e.kind.casefold() or query in e.description.casefold()
+                     or query in event_description(e, ui.lang).casefold())]
         choice = ui.choose("选择消息配置", choices + [Choice("back", "返回")])
         if choice == "back":
             return

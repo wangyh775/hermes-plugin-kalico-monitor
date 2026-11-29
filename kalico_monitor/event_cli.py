@@ -5,6 +5,8 @@ import argparse
 import json
 import urllib.request
 
+from .cli_locale import event_description, tr
+from .cli_output import add_options, dump, records, table, use_table
 from .custom_config import load_sections
 from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition
 from .handlers import agent_url
@@ -22,7 +24,9 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--info")
     parser.add_argument("--watch", action="store_true", help="observe Moonraker notifications")
     parser.add_argument("--file", type=type(default_path()), default=default_path())
+    add_options(parser)
     args = parser.parse_args(argv)
+    lang = args.lang
     values = read_env(args.file.expanduser())
     path = cfg_path(args.file.expanduser())
     message_fields, custom_rules, handlers, _, templates = load_sections(path)
@@ -37,11 +41,21 @@ def main(argv: list[str]) -> None:
                               "route": handler.route, "prompt": handler.prompt},
                              ensure_ascii=False, indent=2))
         else:
+            rows = [{"name": h.name, "route": h.route,
+                     "events": [k for k, n in handlers.bindings.items() if n == h.name]}
+                    for h in handlers.handlers.values()]
+            if args.format == "json":
+                dump(rows)
+                return
+            if use_table(args.format):
+                records(rows, "table", title="AGENT HANDLERS",
+                        columns=["name", "route", "events"], lang=lang)
+                return
             for handler in handlers.handlers.values():
                 bound = [kind for kind, name in handlers.bindings.items() if name == handler.name]
                 print(f"{handler.name:24} {handler.route}  {','.join(bound) or 'unbound'}")
             if not handlers.handlers:
-                print("未定义 Handler；Agent 使用默认分析路由")
+                print(tr("未定义 Handler；Agent 使用默认分析路由", lang))
         return
     if (args.source or args.native or args.info) and (args.command != "events" or args.watch):
         parser.error("event filters require events without --watch")
@@ -65,7 +79,7 @@ def main(argv: list[str]) -> None:
                 modes[rule.name] = rule.mode
         routes = routes_for(args.kind, modes)
         if not routes:
-            print("事件已关闭，不发送测试通知")
+            print(tr("事件已关闭，不发送测试通知", lang))
             return
         alert = {"id": "test-" + uuid.uuid4().hex, "kind": args.kind, "severity": "info",
                  "filename": "TEST", "detail": "模拟通知：非真实打印事件", "created": time.time()}
@@ -121,6 +135,7 @@ def main(argv: list[str]) -> None:
                               "handler": handler.name if handler else None},
                              ensure_ascii=False, indent=2))
             return
+        rows = []
         for source in SOURCE_TYPES:
             if args.source and source != args.source:
                 continue
@@ -128,13 +143,27 @@ def main(argv: list[str]) -> None:
                         and (not args.native or entry.kind in NATIVE)]
             if not selected:
                 continue
-            print(f"[{source}]")
+            if args.format != "json" and not use_table(args.format):
+                print(f"[{source}]")
             for entry in selected:
                 mode = mode_for(entry.kind, modes) if entry.forwardable else "catalog"
-                print(f"{entry.kind:34} {mode:7} {entry.description}")
+                rows.append({"kind": entry.kind, "source": source, "mode": mode,
+                             "severity": entry.severity, "description": entry.description})
+                if args.format != "json" and not use_table(args.format):
+                    print(f"{entry.kind:34} {mode:7} {event_description(entry, lang)}")
         if not args.native and not args.source:
             for name in sorted(modes.keys() - entries.keys() - {"default"}):
-                print(f"{name:34} {modes[name]:7} 未注册，仅配置路由")
+                rows.append({"kind": name, "source": "unregistered", "mode": modes[name],
+                             "severity": None, "description": "未注册，仅配置路由"})
+                if args.format != "json" and not use_table(args.format):
+                    print(f"{name:34} {modes[name]:7} " + tr("未注册，仅配置路由", lang))
+        if args.format == "json":
+            dump(rows)
+        elif use_table(args.format):
+            table("EVENT REGISTRY", ["Source", "Event", "Mode", "Severity", "Description"],
+                  [[r["source"], r["kind"], r["mode"], r["severity"],
+                    event_description(entries[r["kind"]], lang) if r["kind"] in entries
+                    else tr(r["description"], lang)] for r in rows], lang=lang)
         return
     url = values["MOONRAKER_URL"].rstrip("/") + "/printer/objects/list"
     key = values["MOONRAKER_API_KEY"]

@@ -5,6 +5,8 @@ import os
 import sys
 from dataclasses import dataclass
 
+from .cli_locale import language, tr
+
 
 @dataclass(frozen=True)
 class Choice:
@@ -13,9 +15,10 @@ class Choice:
 
 
 class Terminal:
-    def __init__(self, ask=input, out=print, secret_ask=None):
+    def __init__(self, ask=input, out=print, secret_ask=None, *, lang=None):
         import getpass
 
+        self.lang = language(lang)
         self.ask = ask
         self.out = out
         self.secret_ask = secret_ask or getpass.getpass
@@ -43,6 +46,9 @@ class Terminal:
             except ImportError:
                 self.rich = False
 
+    def t(self, message: str) -> str:
+        return tr(message, self.lang)
+
     def line(self, message: str, style: str | None = None) -> None:
         if self.rich:
             self.console.print(message, style=style, markup=False, highlight=False)
@@ -50,6 +56,7 @@ class Terminal:
             self.out(message)
 
     def heading(self, title: str, detail: str = "") -> None:
+        detail = self.t(detail)
         if self.rich:
             from rich.panel import Panel
             from rich.text import Text
@@ -64,6 +71,8 @@ class Terminal:
                 self.line(detail)
 
     def choose(self, title: str, choices: list[Choice], default: str | None = None) -> str:
+        title = self.t(title)
+        choices = [Choice(c.key, self.t(c.label)) for c in choices]
         if self.rich:
             result = self.questionary.select(
                 title, choices=[self.questionary.Choice(c.label, value=c.key) for c in choices],
@@ -76,16 +85,17 @@ class Terminal:
             self.line(title)
             for i, item in enumerate(choices, 1):
                 self.line(f"  [{i}] {item.label}")
-            raw = self.ask("请选择（编号或标识）：").strip()
+            raw = self.ask(self.t("请选择（编号或标识）：")).strip()
             if not raw and default is not None:
                 return default
             if raw in {c.key for c in choices}:
                 return raw
             if raw.isdecimal() and 1 <= int(raw) <= len(choices):
                 return choices[int(raw) - 1].key
-            self.line("无效选项。", "error")
+            self.line(self.t("无效选项。"), "error")
 
     def text(self, title: str, *, secret: bool = False) -> str:
+        title = self.t(title)
         if self.rich:
             prompt = self.questionary.password if secret else self.questionary.text
             value = prompt(title, style=self.style).unsafe_ask()
@@ -99,12 +109,14 @@ class Terminal:
                            default="n") == "y"
 
     def checklist(self, title: str, choices: list[Choice], current: list[str]) -> list[str]:
+        title = self.t(title)
+        choices = [Choice(c.key, self.t(c.label)) for c in choices]
         if self.rich:
             selected = self.questionary.checkbox(
                 title, choices=[self.questionary.Choice(c.label, value=c.key,
                                                         checked=c.key in current)
                                 for c in choices],
-                style=self.style, instruction="Space 切换 / Enter 确认",
+                style=self.style, instruction=self.t("Space 切换 / Enter 确认"),
             ).unsafe_ask()
             if selected is None:
                 raise KeyboardInterrupt
@@ -128,19 +140,19 @@ def show_apply_result(backups, warnings, *, service_managed=True, checks_run=Tru
     """Report confirmed outcomes without implying real end-to-end validation."""
     ui = ui or Terminal()
     ui.heading("APPLY RESULT", "配置应用完成" if not warnings else "配置已保留 · 部分验证未通过")
-    ui.line("[PASS] Monitor 配置文件已写入", "success")
+    ui.line(ui.t("[PASS] Monitor 配置文件已写入"), "success")
     if service_managed:
-        ui.line("[PASS] Monitor 服务运行状态已检查", "success")
+        ui.line(ui.t("[PASS] Monitor 服务运行状态已检查"), "success")
     else:
-        ui.line("[SKIP] 未管理 Monitor 服务", "muted")
-    ui.line("[INFO] Hermes 路由配置已同步；不代表 Gateway 已加载插件", "muted")
-    ui.line("配置备份：" + (", ".join(str(p) for p in backups) if backups else "无旧文件备份"))
+        ui.line(ui.t("[SKIP] 未管理 Monitor 服务"), "muted")
+    ui.line(ui.t("[INFO] Hermes 路由配置已同步；不代表 Gateway 已加载插件"), "muted")
+    ui.line(ui.t("配置备份：") + (", ".join(str(p) for p in backups) if backups else ui.t("无旧文件备份")))
     if not checks_run:
-        ui.line("[SKIP] 网络及飞书通知链路未检查", "muted")
+        ui.line(ui.t("[SKIP] 网络及飞书通知链路未检查"), "muted")
     elif warnings:
         for warning in warnings:
             ui.line(f"[WARN] {warning}", "warning")
-        ui.line("外部验证未通过，配置与服务已保留，不是安装回滚。", "warning")
+        ui.line(ui.t("外部验证未通过，配置与服务已保留，不是安装回滚。"), "warning")
     else:
-        ui.line("[PASS] 已通过本次 Moonraker / Webhook / 测试通知检查", "success")
-    ui.line("[TODO] Agent 推理、真实事件及飞书 /kalico status 仍需实际验收", "muted")
+        ui.line(ui.t("[PASS] 已通过本次 Moonraker / Webhook / 测试通知检查"), "success")
+    ui.line(ui.t("[TODO] Agent 推理、真实事件及飞书 /kalico status 仍需实际验收"), "muted")

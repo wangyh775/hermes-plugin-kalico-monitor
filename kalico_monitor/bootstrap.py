@@ -531,6 +531,7 @@ def reconfigure_menu(values: dict[str, str], ask=input, out=print,
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Kalico Monitor + Hermes Linux one-click setup")
+    parser.add_argument("--lang", choices=("zh", "en"), default=None)
     parser.add_argument("--moonraker-url", default="")
     parser.add_argument("--printer", default="PEEK-01")
     parser.add_argument("--mode", choices=sorted(MODES), default="both")
@@ -542,6 +543,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reconfigure", action="store_true",
                         help="Interactively update the existing installation")
     args = parser.parse_args(argv)
+    if args.lang:
+        os.environ["KALICO_MONITOR_LANG"] = args.lang
+    from .cli_locale import tr
+
     root = Path(__file__).resolve().parents[1]
     hermes_home = args.hermes_home.expanduser().resolve()
     config_path = hermes_home / "config.yaml"
@@ -574,7 +579,7 @@ def main(argv: list[str] | None = None) -> None:
             "或回车使用 Hermes 默认路由：").strip()
     print("将安全备份现有 Hermes / Monitor / systemd 配置并注册 Kalico 路由。")
     print(f"打印机 {args.printer} | Moonraker {moonraker} | 关键故障模式 {args.mode}")
-    if input("确认执行安装？[y/N]：").strip().lower() not in ("y", "yes"):
+    if input(tr("确认执行安装？[y/N]：")).strip().lower() not in ("y", "yes"):
         print("已取消，未修改任何配置。")
         return
     # The local Monitor may run even if the Hermes command plugin was never
@@ -586,7 +591,7 @@ def main(argv: list[str] | None = None) -> None:
         print("Hermes 尚未安装 kalico-monitor 插件，将在确认后调用原生安装向导。")
     elif enable_plugin:
         print(f"Hermes 插件状态为 {plugin_before}；启用它需要您的额外确认。")
-        if input("是否启用 kalico-monitor？[y/N]：").strip().lower() not in {"y", "yes"}:
+        if input(tr("是否启用 kalico-monitor？[y/N]：")).strip().lower() not in {"y", "yes"}:
             parser.exit(2, "插件尚未启用；配置未修改。\\n")
     else:
         print("Hermes 插件已存在并在配置中启用，跳过重复安装。")

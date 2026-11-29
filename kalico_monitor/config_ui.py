@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import secrets
 
+from .cli_locale import event_description
 from .event_registry import REGISTRY, SOURCE_TYPES, definition
 from .policy import mode_for, parse_modes, validate_modes
 from .setup import LABELS, SECRET_KEYS, defaults, masked, validate_all, validate_field
@@ -59,8 +60,8 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
     entries = {**REGISTRY, **{rule.name: definition(rule.name, rules) for rule in rules}}
     while True:
         ui.heading("EVENT MANAGER", "注册目录 ≠ 实际观测；原生事件默认关闭")
-        choices = [Choice("default", f"默认策略：{policies['default']}")]
-        choices += [Choice(source, f"{SOURCES[source]} · "
+        choices = [Choice("default", f"{ui.t('默认通知策略')}：{policies['default']}")]
+        choices += [Choice(source, f"{ui.t(SOURCES[source])} · "
                            f"{sum(e.source_type == source for e in entries.values())}")
                     for source in SOURCE_TYPES
                     if any(e.source_type == source for e in entries.values())]
@@ -100,27 +101,28 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
             if not query:
                 continue
             selected = [e for e in entries.values()
-                        if query in e.kind.casefold() or query in e.description.casefold()]
+                        if query in e.kind.casefold() or query in e.description.casefold()
+                        or query in event_description(e, ui.lang).casefold()]
         else:
             selected = [e for e in entries.values() if e.source_type == group]
         while True:
             items = []
             for entry in selected:
                 if not entry.forwardable:
-                    label = "CATALOG · 只读"
+                    label = ui.t("CATALOG · 只读")
                 else:
                     mode = effective_mode(entry.kind, policies, rules).upper()
-                    label = mode if entry.kind in policies else f"{mode} (继承)"
+                    label = mode if entry.kind in policies else f"{mode} ({ui.t('继承')})"
                 items.append(Choice(f"event:{entry.kind}",
-                                    f"{entry.kind} · {entry.description} · {label}"))
+                                    f"{entry.kind} · {event_description(entry, ui.lang)} · {label}"))
             name = ui.choose("选择事件", items + [Choice("back", "返回分类")])
             if name == "back":
                 break
             name = name.removeprefix("event:")
             entry = entries[name]
-            ui.heading(name, f"{entry.description} | {entry.source_type} | {entry.severity}")
+            ui.heading(name, f"{event_description(entry, ui.lang)} | {entry.source_type} | {entry.severity}")
             if not entry.forwardable:
-                ui.line("该事件仅供目录查询，不支持转发。", "muted")
+                ui.line(ui.t("该事件仅供目录查询，不支持转发。"), "muted")
                 continue
             mode = ui.choose("通知方式", [Choice("inherit", "继承事件默认行为")] + MODES
                              + [Choice("back", "返回")],
@@ -134,11 +136,11 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
 def edit_status(current: str, ui: Terminal) -> str:
     while True:
         selected = ui.checklist("/kalico status 显示字段",
-                                [Choice(k, f"{v} ({k})") for k, v in FIELD_LABELS.items()],
+                                [Choice(k, f"{ui.t(v)} ({k})") for k, v in FIELD_LABELS.items()],
                                 list(parse_fields(current)))
         if selected:
             return ",".join(selected)
-        ui.line("至少选择一个显示字段。", "error")
+        ui.line(ui.t("至少选择一个显示字段。"), "error")
 
 
 def edit_field(key: str, current: str, ui: Terminal) -> str:
@@ -148,7 +150,7 @@ def edit_field(key: str, current: str, ui: Terminal) -> str:
         choices = [Choice("keep", "保留现有值"), Choice("manual", "隐藏输入新密钥")]
         choices += ([Choice("generate", "自动生成并保存")]
                     if key == "HERMES_WEBHOOK_SECRET" else [Choice("clear", "清除密钥")])
-        action = ui.choose(f"{LABELS[key]}：{display(key, current)}", choices, "keep")
+        action = ui.choose(f"{ui.t(LABELS[key])}：{ui.t(display(key, current))}", choices, "keep")
         if action == "keep":
             return current
         if action == "generate":
@@ -157,7 +159,8 @@ def edit_field(key: str, current: str, ui: Terminal) -> str:
             return ""
         raw = ui.text("输入新密钥：", secret=True)
     else:
-        raw = ui.text(f"{LABELS[key]} [{display(key, current)}]（回车保留，- 清空）：")
+        raw = ui.text(f"{ui.t(LABELS[key])} [{ui.t(display(key, current))}]" +
+                      (" (Enter keeps, - clears):" if ui.lang == "en" else "（回车保留，- 清空）："))
         if not raw:
             return current
         raw = "" if raw == "-" else raw
@@ -170,13 +173,13 @@ def changes_between(original, pending):
 
 def review_changes(original, pending, ui):
     changes = changes_between(original, pending)
-    ui.heading("REVIEW CHANGES", f"{len(changes)} 项配置变更")
+    ui.heading("REVIEW CHANGES", f"{len(changes)} " + ("changes" if ui.lang == "en" else "项配置变更"))
     for key, value in changes.items():
         if key in SECRET_KEYS:
-            ui.line(f"{LABELS[key]}：已变更（密钥隐藏）", "warning")
+            ui.line(f"{ui.t(LABELS[key])}：{ui.t('已变更（密钥隐藏）')}", "warning")
         else:
-            ui.line(f"{LABELS[key]}：{display(key, original.get(key, ''))} → "
-                    f"{display(key, value)}", "accent")
+            ui.line(f"{ui.t(LABELS[key])}：{ui.t(display(key, original.get(key, '')))} → "
+                    f"{ui.t(display(key, value))}", "accent")
     return changes
 
 
@@ -191,13 +194,14 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
         extension_count = len(draft.diff()) if draft else 0
         if draft:
             rules = draft.sections(pending)[1]
-        ui.heading("KALICO MONITOR", ("配置并同步 Hermes" if apply else "本地配置")
+        ui.heading("KALICO MONITOR", ui.t("配置并同步 Hermes" if apply else "本地配置")
                    + f" | {pending['KALICO_PRINTER_NAME']} | "
-                   + f"{len(changes_between(original, pending)) + extension_count} 项未保存修改")
+                   + f"{len(changes_between(original, pending)) + extension_count} "
+                   + ("unsaved changes" if ui.lang == "en" else "项未保存修改"))
         connection = (pending["MOONRAKER_URL"], pending["MOONRAKER_API_KEY"])
         connection_status = ("未测试" if connection != tested_connection
                              else "HTTP 已验证" if tested_ok else "HTTP 测试失败")
-        ui.line(f"Moonraker: {pending['MOONRAKER_URL']} · {connection_status}",
+        ui.line(f"Moonraker: {pending['MOONRAKER_URL']} · {ui.t(connection_status)}",
                 "muted" if connection != tested_connection else "success" if tested_ok else "error")
         choices = [Choice(k, title) for k, (title, _) in GROUPS.items()]
         choices.insert(3, Choice("events", "事件管理与路由"))
@@ -205,12 +209,17 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             choices += [Choice("rules", "自定义事件规则"), Choice("messages", "Direct 消息编辑"),
                         Choice("doctor", "综合诊断（已保存配置）")]
         choices += [Choice("show", "查看配置摘要"), Choice("test", "测试 Moonraker HTTP"),
-                    Choice("save", "预览并确认配置"), Choice("back", "退出")]
+                    Choice("save", "预览并确认配置"), Choice("language", "Language / 语言"),
+                    Choice("back", "退出")]
         group = ui.choose("配置中心", choices)
         if group == "back":
             if (not changes_between(original, pending) and not extension_count
                     or ui.confirm("放弃未保存修改？")):
                 return None
+            continue
+        if group == "language":
+            ui.lang = ui.choose("Language / 语言", [Choice("zh", "简体中文"),
+                               Choice("en", "English")], ui.lang)
             continue
         if group == "events":
             pending["KALICO_EVENT_MODES"] = edit_event_routes(
@@ -227,7 +236,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
 
             from .diagnostics import collect, show_checks
 
-            ui.line("诊断读取磁盘已保存配置，不包含当前草稿；不发送通知。", "muted")
+            ui.line(ui.t("诊断读取磁盘已保存配置，不包含当前草稿；不发送通知。"), "muted")
             home = hermes_home or Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser()
             show_checks(collect(Path(__file__).resolve().parents[1], home, path), ui=ui)
             continue
@@ -235,7 +244,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             ui.heading("CONFIGURATION", str(path) if path else "")
             for key in LABELS:
                 if key != "KALICO_WATCH_NOZZLE_FORCE":
-                    ui.line(f"{LABELS[key]}：{display(key, pending[key])}")
+                    ui.line(f"{ui.t(LABELS[key])}：{ui.t(display(key, pending[key]))}")
             continue
         if group == "test":
             from .setup import test_moonraker
@@ -249,7 +258,7 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
 
                 if secret_needs_generation(pending["HERMES_WEBHOOK_SECRET"]):
                     pending["HERMES_WEBHOOK_SECRET"] = secrets.token_hex(32)
-                    ui.line("未检测到有效密钥；确认后自动生成并同步。", "warning")
+                    ui.line(ui.t("未检测到有效密钥；确认后自动生成并同步。"), "warning")
             try:
                 validate_all(pending)
                 if draft:
@@ -263,15 +272,15 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                         and not pending["HERMES_AGENT_WEBHOOK_URL"]):
                     raise ValueError("启用 agent/both 时必须配置 Agent Webhook 地址。")
             except ValueError as exc:
-                ui.line(f"配置校验失败：{exc}", "error")
+                ui.line(f"{ui.t('配置校验失败')}：{exc}", "error")
                 continue
             changes = review_changes(original, pending, ui)
-            ui.line("配置字段与事件路由校验通过；尚未写入。", "success")
+            ui.line(ui.t("配置字段与事件路由校验通过；尚未写入。"), "success")
             if draft:
                 for section, operation in draft.diff():
-                    ui.line(f"[{section}]：{operation}", "accent")
+                    ui.line(f"[{section}]：{ui.t(operation)}", "accent")
             if apply and not changes and not extension_count:
-                ui.line("没有配置字段需要变更；仍将检查 Hermes 插件状态。")
+                ui.line(ui.t("没有配置字段需要变更；仍将检查 Hermes 插件状态。"))
                 return {}
             note = ("确认配置变更？下一步仍需确认同步 Hermes 与服务。"
                     if apply else "确认仅保存本地配置？不会同步 Hermes 或重启服务。")
@@ -280,13 +289,13 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             continue
         title, keys = GROUPS[group]
         while True:
-            ui.heading(title)
+            ui.heading(ui.t(title))
             # The installer derives the webhook endpoints itself; do not expose
             # editable values that bootstrap would silently overwrite.
             visible = [k for k in keys if not (apply and k in {
                 "HERMES_WEBHOOK_URL", "HERMES_AGENT_WEBHOOK_URL"})]
             if apply and group == "hermes":
-                ui.line("Webhook 地址由 Hermes 安装配置自动生成。", "muted")
+                ui.line(ui.t("Webhook 地址由 Hermes 安装配置自动生成。"), "muted")
             key = ui.choose("选择配置项",
                             [Choice(k, f"{LABELS[k]}：{display(k, pending[k])}")
                              for k in visible] + [Choice("back", "返回配置中心")])
@@ -295,4 +304,4 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             try:
                 pending[key] = edit_field(key, pending[key], ui)
             except ValueError as exc:
-                ui.line(f"无效配置：{exc}", "error")
+                ui.line(f"{ui.t('无效配置')}：{exc}", "error")

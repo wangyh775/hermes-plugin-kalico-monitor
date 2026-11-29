@@ -305,7 +305,7 @@ def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool
     draft = ExtensionDraft(cfg_path(path))
     values = configure_session(read_env(path), ui, path=path, draft=draft)
     if values is None:
-        ui.line("已放弃，未修改配置文件。")
+        ui.line(ui.t("已放弃，未修改配置文件。"))
         return False
     try:
         draft.assert_unchanged()
@@ -317,12 +317,13 @@ def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool
         ui.line(f"保存失败，配置已尝试回滚：{type(exc).__name__}: {exc}", "error")
         return False
     ui.line(f"已保存：{path} 和对应 monitor.cfg（权限 0600）", "success")
-    ui.line("尚未同步 Hermes 或重启服务；请运行 kalico-monitor config --apply。")
+    ui.line(ui.t("尚未同步 Hermes 或重启服务；请运行 kalico-monitor config --apply。"))
     return True
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Kalico Monitor 本地交互配置")
+    parser.add_argument("--lang", choices=("zh", "en"), default=None)
     parser.add_argument("--file", type=Path, default=default_path())
     parser.add_argument("--apply", action="store_true", help="同步 Hermes 并重启 Monitor")
     parser.add_argument("--check", action="store_true", help="校验有效配置")
@@ -330,11 +331,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--test", action="store_true", help="仅测试 Moonraker HTTP")
     args = parser.parse_args(argv)
     path = args.file.expanduser()
+    if args.lang:
+        os.environ["KALICO_MONITOR_LANG"] = args.lang
     if args.apply:
         if not sys.stdin.isatty():
             parser.error("--apply requires interactive confirmation")
         values = validate_all(read_env(path))
-        if input("同步 Hermes 路由并重启服务？[y/N]：").strip().lower() not in {"y", "yes"}:
+        from .cli_locale import tr
+
+        if input(tr("同步 Hermes 路由并重启服务？[y/N]：")).strip().lower() not in {"y", "yes"}:
             return
         from .bootstrap import configure
         home = Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser()

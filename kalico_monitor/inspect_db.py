@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sqlite3
 
+from .cli_output import add_options, records
 from .config import Settings
 
 
@@ -30,12 +30,15 @@ def main(args):
     parser.add_argument("group", choices=("dead-letters", "incidents", "storage"))
     parser.add_argument("action", choices=("list", "show", "status"))
     parser.add_argument("event_id", nargs="?")
+    add_options(parser)
     parsed = parser.parse_args(args)
     if parsed.action not in {"dead-letters": ("list", "show"), "incidents": ("list",), "storage": ("status",)}[parsed.group]:
         parser.error("unsupported action")
     settings = Settings.load()
     try:
-        print(json.dumps(inspect(settings.sqlite_path, parsed.group, parsed.action, parsed.event_id),
-                         ensure_ascii=True, indent=2))
+        rows = inspect(settings.sqlite_path, parsed.group, parsed.action, parsed.event_id)
+        # Full dead-letter payloads remain JSON by default; table is opt-in.
+        fmt = "json" if parsed.action == "show" and parsed.format == "auto" else parsed.format
+        records(rows, fmt, title=parsed.group.upper(), ascii_only=True, lang=parsed.lang)
     except (sqlite3.Error, ValueError) as exc:
         parser.error(str(exc))

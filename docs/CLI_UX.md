@@ -36,3 +36,12 @@ Custom Events and Direct Messages edit a staged CFG extension draft. Rule edits 
 自定义规则、Direct 消息字段及模板在草稿中编辑，支持恢复继承及模拟预览；有引用的规则不能直接删除。完整 CFG 校验通过后才保存；编辑期间发现磁盘 CFG 被修改则拒绝覆盖。综合诊断只读取已保存配置，不发送通知。Agent Handler 编辑仍使用 CFG。
 
 The installer and `config --apply` share the application summary; PASS, WARN and SKIP are distinguished, and simulated previews do not imply actual notification delivery.
+
+## Phase F — output and language
+
+- `kalico-monitor config --lang en` / `bash install.sh --reconfigure --lang en` (default `zh`). Switch Language / 语言 in the configuration center; this is session-only. `KALICO_MONITOR_LANG=en` sets the default for new commands.
+- `kalico-monitor events --format table --lang en`, `handlers --format json`, `incidents list --format table`, `dead-letters list --format json`, `storage status --format plain`, `doctor --format json`.
+- `auto` renders lists as tables in capable terminals; redirected outputs preserve legacy formats. `plain` preserves legacy formats; `json` provides structured list output; `table` explicitly requests tables. Detail queries, discovery and raw WebSocket watch retain JSON; test sends remain unchanged.
+- CLI-owned navigation/labels are localized; backend diagnostics/errors, user values, persisted event IDs, raw JSON, actual notification rendering and custom templates remain unchanged. No locale changes to daemon logs or the Hermes bot.
+
+中文：配置中心支持会话内中英文切换；环境变量可设置新命令默认语言。表格只改变终端显示，不改变事件语义、JSON 结构或消息通知语言。部分底层错误、诊断详情保留原文。

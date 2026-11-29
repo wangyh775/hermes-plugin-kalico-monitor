@@ -790,7 +790,10 @@ def main():
         from .event_cli import main as event_main
         event_main(sys.argv[1:])
         return
-    parser = argparse.ArgumentParser(description="Monitor Kalico through Moonraker; notify via Hermes")
+    parser = argparse.ArgumentParser(
+        description="Monitor Kalico through Moonraker; notify via Hermes",
+        epilog="Commands: config, events, handlers, discover, test, doctor, "
+               "incidents, dead-letters, storage. Run COMMAND --help for options.")
     parser.add_argument("--log-level", default="INFO", choices=("DEBUG", "INFO", "WARNING"))
     args = parser.parse_args()
     logging.basicConfig(level=getattr(logging, args.log_level),
