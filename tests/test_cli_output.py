@@ -59,3 +59,11 @@ def test_table_sanitizes_markup_and_control_characters(capsys):
     output = capsys.readouterr().out
     assert "[red]payload[/red]" in output
     assert "\\x1b" in output
+
+
+def test_english_display_preserves_user_values():
+    from kalico_monitor.config_ui import display
+
+    ui = Terminal(lambda _: "", lambda _: None, lang="en")
+    assert display("KALICO_PRINTER_NAME", "返回", ui) == "返回"
+    assert display("KALICO_DIRECT_CHAT_ID", "", ui) == "Inherit Hermes default chat"

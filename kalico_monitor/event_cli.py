@@ -37,9 +37,12 @@ def main(argv: list[str]) -> None:
             handler = handlers.handlers.get(args.info)
             if not handler:
                 parser.error("unknown handler")
-            print(json.dumps({"name": handler.name, "skills": handler.skills,
-                              "route": handler.route, "prompt": handler.prompt},
-                             ensure_ascii=False, indent=2))
+            detail = {"name": handler.name, "skills": handler.skills,
+                      "route": handler.route, "prompt": handler.prompt}
+            if args.format == "table":
+                table("HANDLER DETAIL", ["Field", "Value"], list(detail.items()), lang=lang)
+            else:
+                dump(detail)
         else:
             rows = [{"name": h.name, "route": h.route,
                      "events": [k for k, n in handlers.bindings.items() if n == h.name]}
@@ -131,9 +134,12 @@ def main(argv: list[str]) -> None:
             if not entry:
                 parser.error("unknown event")
             handler = handlers.for_event(entry.kind)
-            print(json.dumps({**vars(entry), "mode": mode_for(entry.kind, modes),
-                              "handler": handler.name if handler else None},
-                             ensure_ascii=False, indent=2))
+            detail = {**vars(entry), "mode": mode_for(entry.kind, modes),
+                      "handler": handler.name if handler else None}
+            if args.format == "table":
+                table("EVENT DETAIL", ["Field", "Value"], list(detail.items()), lang=lang)
+            else:
+                dump(detail)
             return
         rows = []
         for source in SOURCE_TYPES:
@@ -160,7 +166,7 @@ def main(argv: list[str]) -> None:
         if args.format == "json":
             dump(rows)
         elif use_table(args.format):
-            table("EVENT REGISTRY", ["Source", "Event", "Mode", "Severity", "Description"],
+            table("EVENT REGISTRY", [tr(x, lang) for x in ("来源", "事件", "策略", "等级", "描述")],
                   [[r["source"], r["kind"], r["mode"], r["severity"],
                     event_description(entries[r["kind"]], lang) if r["kind"] in entries
                     else tr(r["description"], lang)] for r in rows], lang=lang)

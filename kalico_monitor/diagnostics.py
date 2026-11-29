@@ -307,13 +307,15 @@ def show_checks(checks: list[Check], ui=None) -> bool:
         from rich.table import Table
         from rich.text import Text
 
+        from .cli_output import safe_text
+
         table = Table(title="KALICO MONITOR / Diagnostics", title_style="accent", expand=True)
         table.add_column(ui.t("状态"), no_wrap=True)
         table.add_column(ui.t("检查项"))
         table.add_column(ui.t("详细信息"))
         for check in checks:
             style = {"PASS": "success", "WARN": "warning", "FAIL": "error"}.get(check.status)
-            table.add_row(Text(check.status, style=style or ""), Text(ui.t(check.name)), Text(ui.t(check.detail)))
+            table.add_row(Text(check.status, style=style or ""), Text(safe_text(ui.t(check.name))), Text(safe_text(ui.t(check.detail))))
         ui.console.print(table)
     else:
         for check in checks:

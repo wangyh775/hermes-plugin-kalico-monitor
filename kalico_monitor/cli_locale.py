@@ -198,7 +198,12 @@ EN = {
     "已变更（密钥隐藏）": "Changed (secret hidden)",
     "配置校验失败": "Validation failed",
     "无效配置": "Invalid configuration",
-    "未暂存": "Not staged"
+    "未暂存": "Not staged",
+    "来源": "Source",
+    "事件": "Event",
+    "策略": "Mode",
+    "等级": "Severity",
+    "描述": "Description",
 }
 EVENT_EN = {
     "started": "Print started",

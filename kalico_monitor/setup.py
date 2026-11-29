@@ -316,7 +316,8 @@ def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool
     except (OSError, ValueError) as exc:
         ui.line(f"保存失败，配置已尝试回滚：{type(exc).__name__}: {exc}", "error")
         return False
-    ui.line(f"已保存：{path} 和对应 monitor.cfg（权限 0600）", "success")
+    ui.line((f"Saved: {path} and monitor.cfg (mode 0600)" if ui.lang == "en"
+             else f"已保存：{path} 和对应 monitor.cfg（权限 0600）"), "success")
     ui.line(ui.t("尚未同步 Hermes 或重启服务；请运行 kalico-monitor config --apply。"))
     return True
 

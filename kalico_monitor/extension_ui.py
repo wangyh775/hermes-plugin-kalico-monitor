@@ -196,7 +196,7 @@ def edit_message(draft, values, kind, ui):
                 draft.update(values, replace)
             elif action == "fields":
                 selected = ui.checklist("Direct 字段（选择后覆盖模板）",
-                                        [Choice(k, f"{k.replace("_", " ").title() if ui.lang == "en" else LABELS.get(k, k)} ({k})")
+                                        [Choice(k, f"{k.replace('_', ' ').title() if ui.lang == 'en' else LABELS.get(k, k)} ({k})")
                                          for k in sorted(MESSAGE_FIELDS)],
                                         list(fields.get(kind, fields["default"])))
                 value = ",".join(parse_field_list(",".join(selected)))

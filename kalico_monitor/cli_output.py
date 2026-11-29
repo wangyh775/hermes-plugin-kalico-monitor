@@ -27,7 +27,7 @@ def dump(data, *, ascii_only=False):
     print(json.dumps(data, ensure_ascii=ascii_only, indent=2))
 
 
-def _safe(value):
+def safe_text(value):
     if value is None:
         return "—"
     if isinstance(value, (dict, list, tuple)):
@@ -49,7 +49,7 @@ def table(title, columns, rows, *, lang=None):
     for column in columns:
         result.add_column(Text(column))
     for row in rows:
-        result.add_row(*(Text(_safe(value), style={
+        result.add_row(*(Text(safe_text(value), style={
             "PASS": "green", "WARN": "yellow", "FAIL": "red",
             "direct": "cyan", "agent": "blue", "both": "magenta", "off": "dim",
             "catalog": "dim",

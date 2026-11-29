@@ -36,12 +36,15 @@ MODES = [
 ]
 
 
-def display(key: str, value: str) -> str:
+def display(key: str, value: str, ui=None) -> str:
     if key in {"KALICO_DIRECT_CHAT_ID", "KALICO_AGENT_CHAT_ID"} and not value:
-        return "继承 Hermes 默认群"
+        result = "继承 Hermes 默认群"
+        return ui.t(result) if ui else result
     if key == "KALICO_CHAMBER_OBJECT" and not value:
-        return "自动发现"
-    return masked(key, value)
+        result = "自动发现"
+        return ui.t(result) if ui else result
+    result = masked(key, value)
+    return ui.t(result) if ui and (key in SECRET_KEYS or not value) else result
 
 
 def effective_mode(name, policies, rules):
@@ -150,7 +153,7 @@ def edit_field(key: str, current: str, ui: Terminal) -> str:
         choices = [Choice("keep", "保留现有值"), Choice("manual", "隐藏输入新密钥")]
         choices += ([Choice("generate", "自动生成并保存")]
                     if key == "HERMES_WEBHOOK_SECRET" else [Choice("clear", "清除密钥")])
-        action = ui.choose(f"{ui.t(LABELS[key])}：{ui.t(display(key, current))}", choices, "keep")
+        action = ui.choose(f"{ui.t(LABELS[key])}：{display(key, current, ui)}", choices, "keep")
         if action == "keep":
             return current
         if action == "generate":
@@ -159,7 +162,7 @@ def edit_field(key: str, current: str, ui: Terminal) -> str:
             return ""
         raw = ui.text("输入新密钥：", secret=True)
     else:
-        raw = ui.text(f"{ui.t(LABELS[key])} [{ui.t(display(key, current))}]" +
+        raw = ui.text(f"{ui.t(LABELS[key])} [{display(key, current, ui)}]" +
                       (" (Enter keeps, - clears):" if ui.lang == "en" else "（回车保留，- 清空）："))
         if not raw:
             return current
@@ -178,8 +181,8 @@ def review_changes(original, pending, ui):
         if key in SECRET_KEYS:
             ui.line(f"{ui.t(LABELS[key])}：{ui.t('已变更（密钥隐藏）')}", "warning")
         else:
-            ui.line(f"{ui.t(LABELS[key])}：{ui.t(display(key, original.get(key, '')))} → "
-                    f"{ui.t(display(key, value))}", "accent")
+            ui.line(f"{ui.t(LABELS[key])}：{display(key, original.get(key, ''), ui)} → "
+                    f"{display(key, value, ui)}", "accent")
     return changes
 
 
@@ -244,12 +247,12 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
             ui.heading("CONFIGURATION", str(path) if path else "")
             for key in LABELS:
                 if key != "KALICO_WATCH_NOZZLE_FORCE":
-                    ui.line(f"{ui.t(LABELS[key])}：{ui.t(display(key, pending[key]))}")
+                    ui.line(f"{ui.t(LABELS[key])}：{display(key, pending[key], ui)}")
             continue
         if group == "test":
             from .setup import test_moonraker
 
-            tested_ok = test_moonraker(pending, ui.line)
+            tested_ok = test_moonraker(pending, lambda message: ui.line(ui.t(message)))
             tested_connection = connection
             continue
         if group == "save":

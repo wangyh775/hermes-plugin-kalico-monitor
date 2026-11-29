@@ -72,7 +72,8 @@ class Terminal:
 
     def choose(self, title: str, choices: list[Choice], default: str | None = None) -> str:
         title = self.t(title)
-        choices = [Choice(c.key, self.t(c.label)) for c in choices]
+        choices = [Choice(c.key, self.t(c.label) if not c.key.startswith(("event:", "rule:"))
+                          else c.label) for c in choices]
         if self.rich:
             result = self.questionary.select(
                 title, choices=[self.questionary.Choice(c.label, value=c.key) for c in choices],
