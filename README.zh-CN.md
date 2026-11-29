@@ -2,7 +2,7 @@
 
 **Kalico / Klipper 实时监控与 Hermes 消息通知插件**
 
-[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md)
+[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md) · [系统架构](docs/ARCHITECTURE.zh-CN.md) · [命令](docs/COMMANDS.zh-CN.md) · [集成](docs/INTEGRATION.zh-CN.md) · [验收](docs/TESTING.zh-CN.md)
 
 > **状态**：实验性项目。当前 `plugin.yaml` 标记 v0.3.0，`pyproject.toml` 仍标记 0.2.0，尚未完成统一正式发布和真实打印机—Hermes Gateway—飞书端到端验收。模拟测试不等于实机可靠性或安全认证。
 
