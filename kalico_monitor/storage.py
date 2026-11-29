@@ -249,14 +249,15 @@ class Outbox:
     def has_alert(self, alert: Alert) -> bool:
         return self.conn.execute("SELECT 1 FROM alerts WHERE id=?", (self.alert_id(alert),)).fetchone() is not None
 
-    def journal_checkpoint(self, cursor: dict, alert: Alert, gap: Alert | None = None) -> bool:
+    def journal_checkpoint(self, cursor: dict, alert: Alert, gap: Alert | None = None,
+                           *, key: str = "filament_cursors_v1") -> bool:
         with self.conn:
             digest = self.alert_id(alert)
             existed = self.conn.execute('SELECT 1 FROM alerts WHERE id=?', (digest,)).fetchone()
             if gap is not None:
                 self._insert(gap)
             self._insert(alert)
-            self._set_meta('filament_cursors_v1', cursor)
+            self._set_meta(key, cursor)
             return not existed and self.conn.execute('SELECT 1 FROM alerts WHERE id=?', (digest,)).fetchone() is not None
 
     def enqueue_source(self, alert: Alert) -> bool:

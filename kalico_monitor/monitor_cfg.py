@@ -136,11 +136,15 @@ def save_cfg(path: Path, values: dict[str, str]) -> None:
             os.unlink(tmp)
 
 
-def edit_events(current: str, ask=input, out=print) -> str:
+def edit_events(current: str, ask=input, out=print, *, catalog=None, dynamic_default="direct") -> str:
     """Interactive per-event mode editor; no file modifications until confirmed."""
     policies = parse_modes(current)
     original = current
+    from .discovery import entries
+
+    dynamic = entries(catalog or {})
     events = list(LIFECYCLE_EVENTS) + [name for name, item in NATIVE.items() if item.forwardable]
+    events.extend(name for name in dynamic if name not in events)
     for name in policies:
         if name not in events and name != "default":
             events.append(name)
@@ -148,7 +152,9 @@ def edit_events(current: str, ask=input, out=print) -> str:
         out("\n事件路由 (off=关闭 / direct=直推飞书 / agent=模型分析 / both=两路)")
         out(f"[d] 默认策略: {policies['default']}")
         for i, name in enumerate(events, 1):
-            out(f"[{i}] {name}: {mode_for(name, policies)}")
+            mode = policies.get(name, dynamic_default) if name in dynamic else mode_for(name, policies)
+            suffix = f" [动态] {dynamic[name].description}" if name in dynamic else ""
+            out(f"[{i}] {name}: {mode}{suffix}")
         out("[a] 添加自定义事件  [s] 保存  [0] 取消")
         choice = ask("请选择事件：").strip().lower()
         if choice == "0":
@@ -179,3 +185,11 @@ def edit_events(current: str, ask=input, out=print) -> str:
             out("仅支持 off、direct、agent、both")
             continue
         policies[name] = mode
+
+
+def edit_events_for_config(values, ask=input, out=print):
+    """Use the current printer's persisted discovery catalog; never write it."""
+    from .discovery import read_catalog
+    catalog = read_catalog(values["KALICO_MONITOR_DB"], values["KALICO_PRINTER_NAME"])
+    return edit_events(values["KALICO_EVENT_MODES"], ask, out, catalog=catalog,
+                       dynamic_default=values.get("KALICO_DISCOVERY_DEFAULT_MODE", "direct"))

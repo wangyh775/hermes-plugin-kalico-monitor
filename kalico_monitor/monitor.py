@@ -264,10 +264,10 @@ class Monitor:
                 if item["kind"] == "print_progress" and time.time() - item["created"] > 1800:
                     self.store.route_suppressed(item["id"], route, "stale progress report")
                     continue
-                entry = REGISTRY.get(item["kind"])
+                entry = REGISTRY.get(item["kind"]) or self.discovery.entry(item["kind"])
                 if entry and entry.notification_interval and item["severity"] == "info":
                     if not self.store.allow_notification(item["id"], route, item["kind"], entry.notification_interval):
-                        self.store.route_suppressed(item["id"], route, "informational G-code rate limit")
+                        self.store.route_suppressed(item["id"], route, "informational event rate limit")
                         continue
                 url = self.settings.hermes_agent_url if route == "agent" else self.settings.hermes_url
                 if route == "agent":
@@ -445,10 +445,13 @@ class Monitor:
                                    headers=headers, timeout=aiohttp.ClientTimeout(total=6)) as response:
                 response.raise_for_status()
                 body = await response.json()
-            raw = body.get('result', {}).get('objects', [])
-            available = {name for name in raw if isinstance(name, str)} if isinstance(raw, list) else set()
+            raw = body.get('result', {}).get('objects')
+            if not isinstance(raw, list):
+                raise ValueError("invalid object list")
+            available = {name for name in raw if isinstance(name, str)}
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError):
             LOG.warning("custom rule object discovery failed; base monitoring continues")
+            await self.discovery.scan(session, self.settings.moonraker_url, headers, None)
             return ()
         await self.discovery.scan(session, self.settings.moonraker_url, headers, available)
         missing = sorted(set(desired) - available)
@@ -720,6 +723,7 @@ class Monitor:
         self.ws_offline_since = None
 
     def _moonraker_lost(self, since=None):
+        self.discovery.invalidate()
         self.shutdown_query_since = None
         self.probe_pending = None
         self._invalidate_subscription("disconnected")

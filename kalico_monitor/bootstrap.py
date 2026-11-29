@@ -594,8 +594,8 @@ def reconfigure_menu(values: dict[str, str], ask=input, out=print,
                     out(str(exc))
             continue
         if choice == "14":
-            from .monitor_cfg import edit_events
-            pending["KALICO_EVENT_MODES"] = edit_events(pending["KALICO_EVENT_MODES"], ask, out)
+            from .monitor_cfg import edit_events_for_config
+            pending["KALICO_EVENT_MODES"] = edit_events_for_config(pending, ask, out)
             continue
         if choice == "10":
             mode = ask("关键故障模式 [direct/agent/both]：").strip()

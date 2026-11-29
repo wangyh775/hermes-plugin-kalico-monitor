@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,7 +96,7 @@ def read_catalog(path, printer):
     if not path.is_file():
         return {}
     try:
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.25) as conn:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.25)) as conn:
             row = conn.execute("SELECT value FROM metadata WHERE key=?", (catalog_key(printer),)).fetchone()
             raw = json.loads(row[0]) if row else {}
         return raw if isinstance(raw, dict) else {}
@@ -123,7 +124,6 @@ class DynamicDiscovery:
         self.objects = set()
         self.scan_offset = 0
         self.next_scan = 0.0
-        self.last_sent = {}
         for key in entries(self.catalog):
             modes.setdefault(key, config.default_mode)
         # Availability is observation-based, never inferred from an old process.
@@ -158,6 +158,7 @@ class DynamicDiscovery:
             native_method=name if transport == "native" else None,
             severity=severity, default_mode=self.config.default_mode,
             payload_schema="discovered_event_v1", dedup_policy="source_event_id",
+            notification_interval=2 if transport != "klipper" else 0,
         )
         self.catalog[key] = {"definition": vars(entry), "transport": transport,
                              "producer": source, "name": name, "available": True}
@@ -177,15 +178,26 @@ class DynamicDiscovery:
                       trigger="dynamic_discovery")
         if self.store.has_alert(alert):
             return False
-        # Dynamic realtime messages have no replay contract. Bound notification
-        # bursts per kind; journals retry observation at the next snapshot.
-        now = time.monotonic()
-        if transport != "klipper" and now - self.last_sent.get(key, -1000) < 2:
-            return False
-        if self.store.enqueue_source(alert):
-            self.last_sent[key] = now
-            return True
-        return False
+        boot, seq = data.get("boot_id"), data.get("seq")
+        if (transport == "klipper" and isinstance(boot, str)
+                and re.fullmatch(r"[0-9a-f]{32}", boot) and type(seq) is int
+                and 0 < seq < 2**63 and data["event_id"] == f"{boot}:{seq}"):
+            cursor_key = "dynamic_cursors_v1:" + self.store.printer
+            cursor = self.store.get_meta(cursor_key, {})
+            cursor = dict(cursor) if isinstance(cursor, dict) else {}
+            stream = source + ":" + boot
+            last = cursor.get(stream, 0)
+            gap = None
+            if stream in cursor and seq > last + 1:
+                gap = Alert("event_gap_detected", 0, "", f"{source}: {last+1}..{seq-1} missing",
+                            "warning", source_id=f"dynamic:{stream}:{last+1}:{seq-1}",
+                            payload={"object": source, "boot_id": boot, "missing_from": last+1,
+                                     "missing_to": seq-1}, trigger="extension_journal_gap")
+            cursor[stream] = max(last, seq)
+            while len(cursor) > 1024:
+                del cursor[next(iter(cursor))]
+            return self.store.journal_checkpoint(cursor, alert, gap, key=cursor_key)
+        return self.store.enqueue_source(alert)
 
     def observe_packet(self, packet):
         if not self.config.enabled or packet.get("jsonrpc") != "2.0" or "id" in packet:
@@ -206,7 +218,8 @@ class DynamicDiscovery:
             return self._emit("agent", agent, name, first.get("data"), method)
         if (self.config.moonraker_native and method.startswith("notify_")
                 and method not in REGISTRY and NAME.fullmatch(method)
-                and not SENSITIVE.search(method)):
+                and not SENSITIVE.search(method)
+                and not method.startswith(("notify_user_", "notify_auth_", "notify_sudo_", "notify_proc_"))):
             return self._emit("native", "moonraker", method, first, method)
         return False
 
@@ -222,7 +235,14 @@ class DynamicDiscovery:
                     supported |= self.register("klipper", source, name, spec.get("severity", "info")) is not None
         journal = value.get("events")
         if isinstance(journal, list):
-            for event in journal[:LIMIT]:
+            def order(event):
+                if isinstance(event, dict):
+                    boot, seq = event.get("boot_id"), event.get("seq")
+                    if isinstance(boot, str) and type(seq) is int:
+                        return boot, seq
+                return "", 0
+
+            for event in sorted(journal[:LIMIT], key=order):
                 name = event.get("kind") if isinstance(event, dict) else None
                 if isinstance(name, str) and valid_event(event, name):
                     supported = True
@@ -236,6 +256,19 @@ class DynamicDiscovery:
         if self.config.enabled and self.config.klipper_extension:
             for source in sorted(self.objects):
                 self.observe_object(source, status.get(source))
+
+    def entry(self, kind):
+        record = self.catalog.get(kind)
+        return EventDefinition(**record["definition"]) if record else None
+
+    def invalidate(self):
+        changed = False
+        for record in self.catalog.values():
+            if isinstance(record, dict) and record.get("available") is not None:
+                record["available"] = None
+                changed = True
+        if changed:
+            self._save()
 
     def mark_sources(self, transport, present, available=True, *, complete=True):
         changed = False
@@ -257,7 +290,7 @@ class DynamicDiscovery:
             return
         self.next_scan = time.monotonic() + SCAN_INTERVAL
         timeout = aiohttp.ClientTimeout(total=2)
-        if self.config.klipper_extension:
+        if self.config.klipper_extension and available is not None:
             self.objects.intersection_update(available)
             self.mark_sources("klipper", available)
             candidates = sorted(n for n in available if isinstance(n, str)

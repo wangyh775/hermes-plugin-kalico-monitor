@@ -7,7 +7,7 @@ import urllib.request
 
 from .custom_config import load_sections
 from .discovery import DiscoverySettings, entries as discovered_entries, read_catalog
-from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition
+from .event_registry import NATIVE, REGISTRY, SOURCE_TYPES, definition, metadata
 from .handlers import agent_url
 from .monitor_cfg import cfg_path
 from .policy import mode_for, parse_modes
@@ -75,7 +75,8 @@ def main(argv: list[str]) -> None:
             print("事件已关闭，不发送测试通知")
             return
         alert = {"id": "test-" + uuid.uuid4().hex, "kind": args.kind, "severity": "info",
-                 "filename": "TEST", "detail": "模拟通知：非真实打印事件", "created": time.time()}
+                 "filename": "TEST", "detail": "模拟通知：非真实打印事件", "created": time.time(),
+                 "origin": json.dumps(metadata(args.kind, entry=entry))}
         async def send():
             async with aiohttp.ClientSession(trust_env=False) as session:
                 for route in routes:
@@ -144,7 +145,7 @@ def main(argv: list[str]) -> None:
                 state = ""
                 if entry.kind in dynamic:
                     available = catalog[entry.kind].get("available")
-                    state = " [动态/" + ({True: "在线", False: "离线", None: "未确认"}[available]) + "]"
+                    state = " [动态/" + ({True: "已观察", False: "不可用", None: "未确认"}.get(available, "未确认")) + "]"
                 print(f"{entry.kind:34} {mode:7} {entry.description}{state}")
         if not args.native and not args.source:
             for name in sorted(modes.keys() - entries.keys() - {"default"}):

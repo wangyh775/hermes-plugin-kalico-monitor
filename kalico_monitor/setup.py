@@ -359,7 +359,11 @@ def wizard(path: Path, ask=input, secret_ask=getpass.getpass, out=print) -> bool
             title, keys = GROUPS[choice]
             out(f"--- {title} ---")
             for key in keys:
-                value, generated = prompt_value(key, values[key], ask, secret_ask, out)
+                if key == "KALICO_EVENT_MODES":
+                    from .monitor_cfg import edit_events_for_config
+                    value, generated = edit_events_for_config(values, ask, out), False
+                else:
+                    value, generated = prompt_value(key, values[key], ask, secret_ask, out)
                 values[key] = value
                 if key == "HERMES_WEBHOOK_SECRET":
                     generated_secret = value if generated else None
