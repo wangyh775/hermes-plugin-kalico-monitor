@@ -16,6 +16,7 @@ from dataclasses import replace
 import aiohttp
 
 from .config import Settings
+from .discovery import DynamicDiscovery
 from .event_registry import REGISTRY
 from .events import Alert, EventProcessor
 from .filament_events import OBJECT as FILAMENT_OBJECT
@@ -56,6 +57,7 @@ class Monitor:
         for rule in settings.event_rules:
             self.event_modes.setdefault(rule.name, rule.mode)
         self.store = store
+        self.discovery = DynamicDiscovery(store, self.event_modes, settings.discovery)
         self.native_events = NativeEventAdapter(store, self.event_modes)
         cancelled = store.reconcile_policy(self.event_modes)
         if cancelled:
@@ -192,6 +194,8 @@ class Monitor:
                          for alert in alerts]
         if self.subscription_active and self.filament_tracker is not None:
             self.filament_tracker.observe(processor.status, current, source_method=source_method)
+        if self.subscription_active:
+            self.discovery.observe_status(processor.status)
         self._save(current, alerts, source_method=source_method, received_at=received_at,
                    source_eventtime=source_eventtime)
 
@@ -260,10 +264,10 @@ class Monitor:
                 if item["kind"] == "print_progress" and time.time() - item["created"] > 1800:
                     self.store.route_suppressed(item["id"], route, "stale progress report")
                     continue
-                entry = REGISTRY.get(item["kind"])
+                entry = REGISTRY.get(item["kind"]) or self.discovery.entry(item["kind"])
                 if entry and entry.notification_interval and item["severity"] == "info":
                     if not self.store.allow_notification(item["id"], route, item["kind"], entry.notification_interval):
-                        self.store.route_suppressed(item["id"], route, "informational G-code rate limit")
+                        self.store.route_suppressed(item["id"], route, "informational event rate limit")
                         continue
                 url = self.settings.hermes_agent_url if route == "agent" else self.settings.hermes_url
                 if route == "agent":
@@ -434,17 +438,22 @@ class Monitor:
     async def _rule_objects(self, session: aiohttp.ClientSession, headers: dict) -> tuple[str, ...]:
         """Only subscribe to existing optional objects; never block base monitoring."""
         desired = tuple(sorted(set(self.rule_engine.objects) | ({self.settings.chamber_object} if self.settings.chamber_object else set())))
-        if not desired:
+        if not desired and not self.settings.discovery.enabled:
             return ()
         try:
             async with session.get(self.settings.moonraker_url + "/printer/objects/list",
                                    headers=headers, timeout=aiohttp.ClientTimeout(total=6)) as response:
                 response.raise_for_status()
                 body = await response.json()
-            available = set(body.get("result", {}).get("objects", []))
+            raw = body.get('result', {}).get('objects')
+            if not isinstance(raw, list):
+                raise ValueError("invalid object list")
+            available = {name for name in raw if isinstance(name, str)}
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError):
             LOG.warning("custom rule object discovery failed; base monitoring continues")
+            await self.discovery.scan(session, self.settings.moonraker_url, headers, None)
             return ()
+        await self.discovery.scan(session, self.settings.moonraker_url, headers, available)
         missing = sorted(set(desired) - available)
         for name in missing:
             LOG.warning("custom rule object unavailable: %s", name)
@@ -452,7 +461,11 @@ class Monitor:
 
     def _subscriptions(self, extras: tuple[str, ...]) -> list[dict]:
         force = self.settings.watch_nozzle_force
+        discovered = subscribe_request(force, extra_objects=extras)
+        for name in sorted(self.discovery.objects):
+            discovered['params']['objects'].setdefault(name, ['event_manifest', 'events'])
         candidates = [
+            discovered,
             subscribe_request(force, extra_objects=extras),
             subscribe_request(force),
             subscribe_request(False, extra_objects=extras),
@@ -473,6 +486,7 @@ class Monitor:
         processor = EventProcessor(previous=self.store.get_state(),
                                    stall_minutes=self.settings.stall_minutes)
         self._invalidate_subscription()
+        self.discovery.next_scan = 0
         rule_objects = await self._rule_objects(session, headers)
         subscriptions = self._subscriptions(rule_objects)
         async with session.ws_connect(self.settings.ws_url, headers=headers,
@@ -503,7 +517,8 @@ class Monitor:
                     raise ConnectionError("Moonraker liveness probe failed")
                 if not pending and self.shutdown_query_since is None and time.monotonic() - last_refresh >= self.settings.reliability.subscription_refresh:
                     # Rediscover optional objects after fallback, not just on reconnect.
-                    if not self.subscription_active or self.store.get_meta("capability_state", {}).get("missing"):
+                    if (not self.subscription_active or self.store.get_meta("capability_state", {}).get("missing")
+                            or (self.settings.discovery.enabled and time.monotonic() >= self.discovery.next_scan)):
                         rule_objects = await self._rule_objects(session, headers)
                         self._check_epoch(ws, epoch)
                         subscriptions = self._subscriptions(rule_objects)
@@ -618,6 +633,7 @@ class Monitor:
                     continue
 
                 self.native_events.observe(packet, received_at=packet_received_at)
+                self.discovery.observe_packet(packet)
                 method = packet.get("method")
                 if method == "notify_klippy_shutdown":
                     self._invalidate_subscription()
@@ -643,6 +659,7 @@ class Monitor:
                     self.clock_id = uuid.uuid4().hex
                     self._finish_shutdown(processor)
                     self._invalidate_subscription()
+                    self.discovery.next_scan = 0
                     rule_objects = await self._rule_objects(session, headers)
                     self._check_epoch(ws, epoch)
                     subscriptions = self._subscriptions(rule_objects)
@@ -706,6 +723,7 @@ class Monitor:
         self.ws_offline_since = None
 
     def _moonraker_lost(self, since=None):
+        self.discovery.invalidate()
         self.shutdown_query_since = None
         self.probe_pending = None
         self._invalidate_subscription("disconnected")
@@ -775,9 +793,6 @@ class Monitor:
 def main():
     # Local configuration is explicit and never starts the monitor daemon.
     import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
-        from .diagnostics import main as doctor_main
-        raise SystemExit(doctor_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "config":
         from .setup import main as config_main
         config_main(sys.argv[2:])
@@ -790,6 +805,9 @@ def main():
         from .event_cli import main as event_main
         event_main(sys.argv[1:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from .diagnostics import main as doctor_main
+        raise SystemExit(doctor_main(sys.argv[2:]))
     parser = argparse.ArgumentParser(
         description="Monitor Kalico through Moonraker; notify via Hermes",
         epilog="Commands: config, events, handlers, discover, test, doctor, "

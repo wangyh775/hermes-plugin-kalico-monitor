@@ -2,7 +2,7 @@
 
 **Realtime, read-only Kalico/Klipper monitoring and Hermes notifications.**
 
-[中文说明](README.zh-CN.md) · [Chinese deployment guide](docs/INSTALL.zh-CN.md) · [Configuration](docs/CONFIGURATION.zh-CN.md) · [Events](docs/EVENTS.zh-CN.md) · [Event routing](docs/EVENT_ROUTING.zh-CN.md) · [Troubleshooting](docs/TROUBLESHOOTING.zh-CN.md) · [Architecture and reliability](docs/EVENT_RELIABILITY.md) · [English handbook](docs/ARCHITECTURE.md) · [Commands](docs/COMMANDS.md) · [Integration](docs/INTEGRATION.md) · [Acceptance](docs/TESTING.md)
+[中文说明](README.zh-CN.md) · [Chinese deployment guide](docs/INSTALL.zh-CN.md) · [Configuration](docs/CONFIGURATION.zh-CN.md) · [Events](docs/EVENTS.zh-CN.md) · [Event routing](docs/EVENT_ROUTING.zh-CN.md) · [Troubleshooting](docs/TROUBLESHOOTING.zh-CN.md) · [Architecture and reliability](docs/EVENT_RELIABILITY.md) · [English handbook](docs/ARCHITECTURE.md) · [Commands](docs/COMMANDS.md) · [Integration](docs/INTEGRATION.md) · [Acceptance](docs/TESTING.md) · [Dynamic event discovery](docs/EVENT_DISCOVERY.md)
 
 **Status:** Experimental. The plugin manifest currently says v0.3.0 while Python packaging still says 0.2.0; no real printer-to-Hermes-to-Feishu end-to-end validation has been completed. This is not a safety system.
 
@@ -20,6 +20,10 @@ bash install.sh --reconfigure
 ```
 
 Local config saves files only; application and service restart require confirmation. Installer mode synchronizes Hermes. See the [illustrated user guide](docs/CLI_UX.md) and [command reference](docs/COMMANDS.md). Illustration, not a live screenshot.
+
+## Dynamic event discovery
+
+New compatible events are automatically discovered through the existing Moonraker connection, registered in SQLite and included in the unified routing and Direct message editors. New valid events default to Direct; explicit CFG overrides win. See the [discovery contract and limits](docs/EVENT_DISCOVERY.md).
 
 ## Monitor CFG and event management
 

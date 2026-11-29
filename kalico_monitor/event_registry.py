@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -119,6 +120,11 @@ NATIVE = {
     for method, title in {**_FORWARD, **_CATALOG_ONLY}.items()
 }
 REGISTRY = {**BUILTINS, **NATIVE}
+DISCOVERED_NAME = re.compile(r"discovered_(native|agent|klipper)_[a-z0-9_]{1,48}_[a-f0-9]{16}")
+
+
+def is_discovered_name(kind):
+    return isinstance(kind, str) and DISCOVERED_NAME.fullmatch(kind) is not None
 
 
 def definition(kind: str, rules=()) -> EventDefinition | None:
@@ -131,12 +137,12 @@ def definition(kind: str, rules=()) -> EventDefinition | None:
     return None
 
 
-def metadata(kind: str, payload=None, observed_method=None, trigger=None) -> dict:
+def metadata(kind: str, payload=None, observed_method=None, trigger=None, *, entry=None) -> dict:
     """Describe origin separately from the actual observed trigger.
 
     Old rows lack provenance; infer only the category, never an observed method.
     """
-    entry = REGISTRY.get(kind)
+    entry = entry or REGISTRY.get(kind)
     if entry is None and isinstance(payload, dict) and payload.get("source") == "moonraker":
         entry = EventDefinition(kind, "custom_rule", "moonraker", "", payload.get("object"))
     return {

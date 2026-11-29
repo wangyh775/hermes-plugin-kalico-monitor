@@ -16,7 +16,9 @@ from .custom_config import (
     parse_field_list,
     validate_template,
 )
-from .event_registry import REGISTRY, definition
+from .discovery import catalog_for_config
+from .discovery import entries as discovered_entries
+from .event_registry import REGISTRY, definition, is_discovered_name, metadata
 from .message_templates import LABELS, render_direct_message
 from .monitor_cfg import validated_content
 from .terminal_ui import Choice, Terminal
@@ -104,7 +106,8 @@ def edit_rule(draft: ExtensionDraft, values, ui: Terminal, name=None):
         if not name:
             return
         if (not NAME.fullmatch(name) or name == "default" or name in REGISTRY
-                or name == "nozzle_force_anomaly" or draft.parser.has_section(f"event {name}")):
+                or is_discovered_name(name) or name == "nozzle_force_anomaly"
+                or draft.parser.has_section(f"event {name}")):
             raise ValueError("名称无效、保留或已存在")
     section = f"event {name}"
     previous = dict(draft.parser.items(section)) if draft.parser.has_section(section) else {}
@@ -168,7 +171,8 @@ def rules_menu(draft: ExtensionDraft, values, ui: Terminal):
 def message_preview(draft, values, kind, ui):
     fields, rules, _, _, templates = draft.sections(values)
     event_kind = "filament_jam_confirmed" if kind == "default" else kind
-    entry = definition(event_kind, rules)
+    catalog, _ = catalog_for_config(values)
+    entry = discovered_entries(catalog).get(event_kind) or definition(event_kind, rules)
     selected = fields.get(event_kind, fields.get("default"))
     template = templates.get(event_kind)
     if template is None and event_kind not in fields:
@@ -185,6 +189,10 @@ def message_preview(draft, values, kind, ui):
     alert = {"id": "preview-only", "kind": event_kind,
              "severity": entry.severity if entry else "info", "created": 1700000000,
              "filename": "example.gcode", "detail": "模拟事件，非真实告警", "payload": payload}
+    if is_discovered_name(event_kind) and entry:
+        import json
+
+        alert["origin"] = json.dumps(metadata(event_kind, entry=entry))
     ui.heading("MESSAGE PREVIEW", "模拟数据 · 未发送 · 不调用 LLM")
     ui.line("【Kalico Monitor 告警】\n" +
             render_direct_message(alert, values["KALICO_PRINTER_NAME"], selected, template))
@@ -239,7 +247,9 @@ def edit_message(draft, values, kind, ui):
 def messages_menu(draft, values, ui):
     while True:
         fields, rules, _, _, _ = draft.sections(values)
-        entries = {**REGISTRY, **{r.name: definition(r.name, rules) for r in rules}}
+        catalog, _ = catalog_for_config(values)
+        entries = {**REGISTRY, **{r.name: definition(r.name, rules) for r in rules},
+                   **discovered_entries(catalog)}
         ui.heading("DIRECT MESSAGES", "仅 Direct 通知；Agent Handler 不受影响")
         query = ui.text("搜索事件名称/描述（留空显示全部）：").casefold()
         choices = [Choice("default", "全局默认消息")]

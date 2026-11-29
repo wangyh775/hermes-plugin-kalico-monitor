@@ -38,3 +38,6 @@ connect_timeout: 5
 ```
 
 Illustrative thresholds and object names only; configure actual hardware and Agent endpoint before use. The watch_nozzle_force switch only subscribes to filament_force.events. Deprecated nozzle_force_anomaly: off warns and can be removed. See the [full Chinese configuration reference](CONFIGURATION.zh-CN.md), [routing and custom rules](EVENT_ROUTER.zh-CN.md), [Handler syntax](EVENT_HANDLERS.md) (frozen) and [reliability settings](EVENT_RELIABILITY.md). Use config --check before config --apply. Do not disclose credentials.
+
+
+Dynamic discovery uses the existing event and Direct message editors. See [discovery configuration](EVENT_DISCOVERY.md); explicit policies override the discovery default.

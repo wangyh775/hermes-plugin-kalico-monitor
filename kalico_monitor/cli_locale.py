@@ -5,6 +5,9 @@ import os
 
 LANGUAGES = ("zh", "en")
 EN = {
+    "动态": "Dynamic",
+    "动态状态": "Discovery status",
+    "注册目录 ≠ 实际观测；已知原生事件默认关闭": "Registry does not imply observed support; known native events default off",
     "请选择（编号或标识）：": "Select (number or key): ",
     "无效选项。": "Invalid selection.",
     "否 / 返回": "No / Back",

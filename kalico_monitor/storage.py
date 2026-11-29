@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .event_registry import metadata, utc_timestamp
+from .event_registry import is_discovered_name, metadata, utc_timestamp
 from .events import Alert
 
 
@@ -174,8 +174,12 @@ class Outbox:
             payload = json.dumps(alert.payload, ensure_ascii=False, allow_nan=False) if alert.payload is not None else None
             if payload is not None:
                 payload.encode("utf-8")
+            entry = None
+            if is_discovered_name(alert.kind):
+                from .discovery import catalog_key, entries
+                entry = entries(self.get_meta(catalog_key(self.printer), {})).get(alert.kind)
             origin = json.dumps(metadata(alert.kind, alert.payload, alert.source_method,
-                                         alert.trigger) | {"received_at": utc_timestamp(alert.received_at),
+                                         alert.trigger, entry=entry) | {"received_at": utc_timestamp(alert.received_at),
                                                            "source_event_id": alert.source_id,
                                                            "generation": alert.generation,
                                                            "sequence": alert.sequence,
@@ -245,14 +249,15 @@ class Outbox:
     def has_alert(self, alert: Alert) -> bool:
         return self.conn.execute("SELECT 1 FROM alerts WHERE id=?", (self.alert_id(alert),)).fetchone() is not None
 
-    def journal_checkpoint(self, cursor: dict, alert: Alert, gap: Alert | None = None) -> bool:
+    def journal_checkpoint(self, cursor: dict, alert: Alert, gap: Alert | None = None,
+                           *, key: str = "filament_cursors_v1") -> bool:
         with self.conn:
             digest = self.alert_id(alert)
             existed = self.conn.execute('SELECT 1 FROM alerts WHERE id=?', (digest,)).fetchone()
             if gap is not None:
                 self._insert(gap)
             self._insert(alert)
-            self._set_meta('filament_cursors_v1', cursor)
+            self._set_meta(key, cursor)
             return not existed and self.conn.execute('SELECT 1 FROM alerts WHERE id=?', (digest,)).fetchone() is not None
 
     def enqueue_source(self, alert: Alert) -> bool:

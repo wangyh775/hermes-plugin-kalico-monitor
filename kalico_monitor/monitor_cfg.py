@@ -47,6 +47,9 @@ def load_cfg(path: Path):
     sections = load_sections(path, parser)
     from .setup import validate_field  # Deferred to keep the parser import-light.
     values: dict[str, str] = {}
+    if parser.has_section("discovery"):
+        values.update({"KALICO_DISCOVERY_" + key.upper(): value
+                       for key, value in parser.items("discovery")})
     if parser.has_section("monitor"):
         for option, raw in parser.items("monitor"):
             if option not in MONITOR_OPTIONS:

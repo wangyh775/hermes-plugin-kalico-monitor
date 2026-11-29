@@ -4,6 +4,8 @@ from __future__ import annotations
 import secrets
 
 from .cli_locale import event_description
+from .discovery import availability_label, catalog_for_config
+from .discovery import entries as discovered_entries
 from .event_registry import REGISTRY, SOURCE_TYPES, definition
 from .policy import mode_for, parse_modes, validate_modes
 from .setup import LABELS, SECRET_KEYS, defaults, masked, validate_all, validate_field
@@ -56,13 +58,15 @@ def effective_mode(name, policies, rules):
     return mode_for(name, policies)
 
 
-def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
+def edit_event_routes(current: str, ui: Terminal, rules=(), *, catalog=None, dynamic_default="direct") -> str:
     """Registry-backed editor; catalog-only entries are read-only."""
     original = parse_modes(current)
     policies = dict(original)
-    entries = {**REGISTRY, **{rule.name: definition(rule.name, rules) for rule in rules}}
+    catalog = catalog or {}
+    dynamic = discovered_entries(catalog)
+    entries = {**REGISTRY, **{rule.name: definition(rule.name, rules) for rule in rules}, **dynamic}
     while True:
-        ui.heading("EVENT MANAGER", "注册目录 ≠ 实际观测；原生事件默认关闭")
+        ui.heading("EVENT MANAGER", "注册目录 ≠ 实际观测；已知原生事件默认关闭")
         choices = [Choice("default", f"{ui.t('默认通知策略')}：{policies['default']}")]
         choices += [Choice(source, f"{ui.t(SOURCES[source])} · "
                            f"{sum(e.source_type == source for e in entries.values())}")
@@ -114,8 +118,11 @@ def edit_event_routes(current: str, ui: Terminal, rules=()) -> str:
                 if not entry.forwardable:
                     label = ui.t("CATALOG · 只读")
                 else:
-                    mode = effective_mode(entry.kind, policies, rules).upper()
+                    mode = (policies.get(entry.kind, dynamic_default) if entry.kind in dynamic
+                            else effective_mode(entry.kind, policies, rules)).upper()
                     label = mode if entry.kind in policies else f"{mode} ({ui.t('继承')})"
+                if entry.kind in dynamic:
+                    label += f" · {ui.t('动态')} / {availability_label(catalog[entry.kind], ui.lang)}"
                 items.append(Choice(f"event:{entry.kind}",
                                     f"{entry.kind} · {event_description(entry, ui.lang)} · {label}"))
             name = ui.choose("选择事件", items + [Choice("back", "返回分类")])
@@ -227,8 +234,9 @@ def configure_session(values: dict[str, str], ui: Terminal, *, apply: bool = Fal
                                Choice("en", "English")], ui.lang)
             continue
         if group == "events":
+            catalog, dynamic_default = catalog_for_config(pending)
             pending["KALICO_EVENT_MODES"] = edit_event_routes(
-                pending["KALICO_EVENT_MODES"], ui, rules)
+                pending["KALICO_EVENT_MODES"], ui, rules, catalog=catalog, dynamic_default=dynamic_default)
             continue
         if group in {"rules", "messages"}:
             from .extension_ui import messages_menu, rules_menu

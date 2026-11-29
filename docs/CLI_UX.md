@@ -2,7 +2,7 @@
 
 English | [简体中文](CLI_UX.zh-CN.md) · [Home](../README.md)
 
-Applies to PR #31 (CLI phases A–G). Dynamic discovery in the separate PR #33 is not yet integrated. All paired SVGs follow source menus and output structure with synthetic values; **not live screenshots or acceptance evidence**. See [installation](INSTALL.md), [configuration](CONFIGURATION.md) and [commands](COMMANDS.md).
+Applies to the integrated CLI and dynamic discovery functionality. All paired SVGs follow source menus and output structure with synthetic values; **not live screenshots or acceptance evidence**. See [installation](INSTALL.md), [configuration](CONFIGURATION.md) and [commands](COMMANDS.md).
 
 ## 1. Open the configuration center
 
@@ -25,7 +25,7 @@ Printer connection: name, URL and optional API key. Enter retains ordinary field
 
 ![Event categories](media/cli/en/03-events.svg)
 
-Browse categories or search names/descriptions. Registered does not imply live firmware support. Catalog-only events cannot be forwarded. Built-ins inherit the global policy; known native forwardable notifications default off; custom rules inherit their own mode. Explicit settings win. Unregistered/obsolete policies may only be removed.
+Browse categories or search names/descriptions. Registered does not imply live firmware support. Catalog-only events cannot be forwarded. Built-ins inherit the global policy; known native forwardable notifications default off; custom rules inherit their own mode. Explicit settings win. Newly discovered valid events inherit the discovery default (Direct unless configured off), not the global built-in policy. Dynamic entries are available in search, routing and Direct message editing. Unregistered/obsolete policies may only be removed.
 
 ![Route selection](media/cli/en/04-route.svg)
 
@@ -119,4 +119,4 @@ List auto output is a table in capable terminals and legacy format when redirect
 
 ## 9. Acceptance
 
-Validate keyboard controls, cancellation, narrow SSH terminals, language switching, redaction, save/apply distinction and actual Feishu delivery on a real deployment. Illustrations are not live verification. Update the event manager illustrations when the independent dynamic discovery PR #33 is integrated.
+Validate keyboard controls, cancellation, narrow SSH terminals, language switching, redaction, save/apply distinction and actual Feishu delivery on a real deployment. Illustrations are not live verification. Dynamic events appear in their source category with observed/unavailable/unconfirmed status. Reopen the editor to read the latest saved catalog; see [discovery](EVENT_DISCOVERY.md).

@@ -2,7 +2,7 @@
 
 **Kalico / Klipper 实时监控与 Hermes 消息通知插件**
 
-[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md) · [系统架构](docs/ARCHITECTURE.zh-CN.md) · [命令](docs/COMMANDS.zh-CN.md) · [集成](docs/INTEGRATION.zh-CN.md) · [验收](docs/TESTING.zh-CN.md)
+[English](README.md) · [安装与部署](docs/INSTALL.zh-CN.md) · [配置参考](docs/CONFIGURATION.zh-CN.md) · [事件与命令](docs/EVENTS.zh-CN.md) · [事件路由](docs/EVENT_ROUTING.zh-CN.md) · [故障排查](docs/TROUBLESHOOTING.zh-CN.md) · [架构与可靠性](docs/EVENT_RELIABILITY.zh-CN.md) · [系统架构](docs/ARCHITECTURE.zh-CN.md) · [命令](docs/COMMANDS.zh-CN.md) · [集成](docs/INTEGRATION.zh-CN.md) · [验收](docs/TESTING.zh-CN.md) · [动态事件发现](docs/EVENT_DISCOVERY.zh-CN.md)
 
 > **状态**：实验性项目。当前 `plugin.yaml` 标记 v0.3.0，`pyproject.toml` 仍标记 0.2.0，尚未完成统一正式发布和真实打印机—Hermes Gateway—飞书端到端验收。模拟测试不等于实机可靠性或安全认证。
 
@@ -22,6 +22,10 @@ bash install.sh --reconfigure
 ```
 
 普通 config 仅保存本地配置，应用与重启需确认；安装器模式将同步 Hermes。详见[图文操作手册](docs/CLI_UX.zh-CN.md)和[完整命令参考](docs/COMMANDS.zh-CN.md)。图为源码对应的界面示意，非实机截图。
+
+## 动态事件发现
+
+通过现有 Moonraker 连接自动发现符合协议的新事件，注册到 SQLite，并同步进入统一事件路由与 Direct 消息编辑器。新有效事件默认 Direct，CFG 显式策略优先。详见[动态发现协议与边界](docs/EVENT_DISCOVERY.zh-CN.md)。
 
 ## Monitor CFG 与逐事件通知配置
 
@@ -58,7 +62,7 @@ Kalico + Moonraker --LAN HTTP/WS--> Kalico Monitor (systemd + SQLite)
 
 ## 自定义 /kalico status 显示内容
 
-支持在 `bash install.sh --reconfigure` 的 **[12] 状态显示字段** 中按编号勾选内容，最终通过 **[11] 确认并保存**；**[13]** 可设置腔体温度传感器的 Moonraker 对象名。默认包含打印状态、文件名、打印进度、喷嘴温度、热床温度、腔体温度、已打印时间及预计剩余时间。
+在 `bash install.sh --reconfigure` 或 `kalico-monitor config` 的「状态显示字段」中勾选内容及设置腔体温度对象；最后通过「预览并确认配置」保存。默认包含打印状态、文件名、打印进度、喷嘴温度、热床温度、腔体温度、已打印时间及预计剩余时间。
 
 配置文件示例：
 

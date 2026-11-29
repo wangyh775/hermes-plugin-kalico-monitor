@@ -51,7 +51,7 @@ moonraker_recovered: direct
 filament_jam_confirmed: both
 ```
 
-事件策略：`off` 禁止新通知；`direct` 零 LLM 直推；`agent` 模型分析；`both` 两路独立投递。PR #20 起，Monitor 重启加载新策略时，还会撤销旧队列中不再允许的待发送路由；已经实际投递的路由保留历史记录。`off` 会在数据库和 `/kalico alerts` 中标为“已过滤”，不会虚计“已投递”。关闭通知不关闭打印状态跟踪。定时报告、停滞及喷嘴力监控仍需各自启用。喷嘴力事件依赖兼容的状态对象，任意未对外暴露的 Kalico 内部事件无法接入；动态发现功能见独立 PR #33，尚未整合。
+事件策略：`off` 禁止新通知；`direct` 零 LLM 直推；`agent` 模型分析；`both` 两路独立投递。PR #20 起，Monitor 重启加载新策略时，还会撤销旧队列中不再允许的待发送路由；已经实际投递的路由保留历史记录。`off` 会在数据库和 `/kalico alerts` 中标为“已过滤”，不会虚计“已投递”。关闭通知不关闭打印状态跟踪。定时报告、停滞及喷嘴力监控仍需各自启用。喷嘴力事件依赖兼容的状态对象，任意未对外暴露的 Kalico 内部事件无法接入；动态事件发现已接入现有配置中心；详见[动态事件发现](EVENT_DISCOVERY.zh-CN.md)。
 
 ```bash
 .venv/bin/kalico-monitor config --show
