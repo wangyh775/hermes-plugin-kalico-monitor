@@ -22,7 +22,7 @@ KALICO_ALLOWED_CHAT_IDS=
 KALICO_EVENT_MODES=klippy_shutdown=both,filament_jam_confirmed=both
 ```
 
-也可运行 `kalico-monitor config`，在菜单 8 设置分析端点与事件模式。事件配置写在本地 `monitor.env` 中，避免新增 YAML 解析依赖。语法为逗号分隔的 `kind=mode`，支持 `default=direct|agent|both`；未知事件默认直接发送。建议 `started=direct,resumed=direct,complete=direct,paused=direct,print_progress=direct,klippy_shutdown=both,filament_jam_confirmed=both`。
+运行 `kalico-monitor config`，在「Hermes 与通知目标」设置分析端点，在「事件管理与路由」中按来源选择事件或搜索，再确认暂存。事件配置可通过独立 `monitor.cfg` 的 `[events]` 管理；内置事件继承全局策略，已知可转发原生事件默认 off，自定义规则继承自身 mode；未注册事件不能直接转发。建议 `started=direct,resumed=direct,complete=direct,paused=direct,print_progress=direct,klippy_shutdown=both,filament_jam_confirmed=both`。
 
 - **direct**：使用 `kalico-alert`，Hermes `deliver_only: true`，不触发 LLM。
 - **agent**：使用 `kalico-analysis`，Hermes `deliver_only: false`，由 Agent 分析后发送。
@@ -67,3 +67,10 @@ Monitor 基于 Moonraker `print_stats.state` 状态变化自动生成事件：
 
 
 新的 `[message]` Direct 字段选择与 `[event NAME]` 自定义数值规则参见 [事件路由与消息配置](EVENT_ROUTER.zh-CN.md)。
+
+
+## 交互配置
+
+![事件路由选择](media/cli/zh-CN/04-route.svg)
+
+在配置中心选择「事件管理与路由」可搜索、选择、继承或覆盖路由；「Direct 消息编辑」支持字段、模板、恢复继承与模拟预览。确认事件修改仅暂存，需主菜单保存。详见[图文操作手册](CLI_UX.zh-CN.md)。

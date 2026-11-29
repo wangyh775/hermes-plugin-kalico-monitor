@@ -7,6 +7,20 @@
 **Status:** Experimental. The plugin manifest currently says v0.3.0 while Python packaging still says 0.2.0; no real printer-to-Hermes-to-Feishu end-to-end validation has been completed. This is not a safety system.
 
 
+
+## Interactive configuration center
+
+![Configuration center (source-aligned illustration)](docs/media/cli/en/01-config-center.svg)
+
+One staged editor for printer connection, Hermes destinations, event policy, custom rules, Direct messages and status fields. Keyboard navigation, masked diff review, bilingual labels and Doctor diagnostics.
+
+```bash
+.venv/bin/kalico-monitor config
+bash install.sh --reconfigure
+```
+
+Local config saves files only; application and service restart require confirmation. Installer mode synchronizes Hermes. See the [illustrated user guide](docs/CLI_UX.md) and [command reference](docs/COMMANDS.md). Illustration, not a live screenshot.
+
 ## Monitor CFG and event management
 
 PR #19 introduced a standalone `monitor.cfg` alongside `monitor.env`. It is not Klipper's printer.cfg. Explicit CFG business settings override legacy ENV values; the installer still mirrors some fields for compatibility. API keys and webhook secrets remain in ENV. See the [CFG reference and example](docs/CONFIGURATION.zh-CN.md#pr-19cfg-配置与事件管理开发预览).
@@ -64,7 +78,7 @@ bash install.sh
 
 The Linux setup also verifies and enables **login-free boot for Kalico Monitor** using a systemd user unit and logind Linger (may request sudo authorization). This does not change Hermes startup. To check or retry independently, run `bash install.sh --check-autostart` or `bash install.sh --enable-autostart`.
 
-It prompts for the Moonraker URL, safely merges Hermes webhook routes without replacing existing Feishu/model settings, installs the Hermes plugin, manages the Monitor systemd user service, creates timestamped backups, and verifies the HTTP endpoints plus a harmless signed Feishu test notification. Default printer is `PEEK-01` and critical events use `both`. Full prerequisites, safeguards and limits: [Linux one-click guide](docs/ONE_CLICK_INSTALL.zh-CN.md). The feature is under review in PR #9 until merged.
+It prompts for the Moonraker URL, safely merges Hermes webhook routes without replacing existing Feishu/model settings, installs the Hermes plugin, manages the Monitor systemd user service, creates timestamped backups, and verifies the HTTP endpoints plus a harmless signed Feishu test notification. Default printer is `PEEK-01` and critical events use `both`. Full prerequisites, safeguards and limits: [Linux one-click guide](docs/ONE_CLICK_INSTALL.zh-CN.md).
 
 ## Reconfigure an existing installation
 

@@ -26,3 +26,20 @@ Run `.venv/bin/kalico-monitor` from the repository.
 Hermes zero-LLM commands: `/kalico status`, `temp`, `force`, `alerts`, `health`, `help`.
 
 force reads filament_force; watch subscribes only to base objects. Synthetic notifications do not create printer faults. No motion commands.
+
+
+## Terminal output and diagnostics
+
+| Command | Purpose |
+|---|---|
+| `config --lang en` | English configuration UI |
+| `doctor` | Read-only diagnostics, no notification |
+| `doctor --offline` | Skip live network probes |
+| `doctor --format json` | Structured check results |
+| `events --format table --lang en` | Event registry table |
+| `handlers --format json` | Structured handler list |
+| `incidents list --format table` | Incident table |
+| `dead-letters list --format json` | Structured dead letters |
+| `storage status --format plain` | Legacy storage status output |
+
+List formats: auto/plain/json/table. Redirected auto preserves legacy output; detail/discover/watch remain JSON. Doctor returns 2 if any FAIL, otherwise 0 including WARN. See the [illustrated guide](CLI_UX.md).
